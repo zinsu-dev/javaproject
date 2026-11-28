@@ -99,6 +99,32 @@ curl http://localhost:8081/api/parcels/<uuid>/history
 curl http://localhost:8081/api/parcels/track/CC-XXXXXXXX
 ```
 
+## Pricing cheat sheet (Phase 6)
+
+Formula (all BigDecimal, 2dp HALF_UP): `base = handling + weight×₦200/kg +
+distance×₦100/km`; express adds `25% × base`; standard adds nothing.
+The handling fee always comes from the parcel's polymorphic
+`calculateHandlingFee()` — never duplicated, never sent by the client.
+
+```bash
+# Itemized quote for a stored parcel
+curl -X POST http://localhost:8081/api/pricing/calculate \
+  -H 'Content-Type: application/json' \
+  -d '{"parcelId":"<uuid>","distanceInKm":8.0,"express":true}'
+
+# Current rates (same values the calculator uses)
+curl http://localhost:8081/api/pricing/rates
+```
+
+Example — BULK parcel (handling ₦3000), 2.5 kg, 8 km, express:
+weight 2.5×200 = ₦500, distance 8×100 = ₦800 → base ₦4300,
+surcharge 25% = ₦1075 → **total ₦5375** (standard: ₦4300).
+
+> Pricing-limitation note: quotes are computed live and are NOT stored.
+> If rates change later, old quotes cannot be reconstructed. The
+> recommended follow-up is persisting `quotedTotal + quotedAt + a rate
+> snapshot` on the parcel at assignment time.
+
 ## Rider & dispatch cheat sheet (Phase 4)
 
 ```bash

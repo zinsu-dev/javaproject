@@ -118,11 +118,13 @@ public abstract class Parcel {
     public abstract ParcelType getParcelType();
 
     /**
-     * Total amount the customer pays. Right now that is just the
-     * handling fee; later phases (distance surcharge, insurance) will
-     * extend THIS method, so subclasses never need to change.
+     * Total amount the customer pays for the HANDLING portion known at the
+     * entity level. The full delivery quote (handling + weight + distance
+     * + express) belongs to PricingService, which is the single owner of
+     * delivery-price math — this method deliberately does NOT duplicate
+     * it, because the entity has no distance/express context.
      *
-     * @return total fee in Naira, never null
+     * @return handling total in Naira, never null
      */
     public BigDecimal calculateTotalFee() {
         return calculateHandlingFee();
