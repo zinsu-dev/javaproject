@@ -78,6 +78,27 @@ curl -X DELETE http://localhost:8081/api/parcels/<uuid>
 curl -X POST http://localhost:8081/api/parcels/<parcelUuid>/assign/<riderUuid>
 ```
 
+## Tracking & status cheat sheet (Phase 5)
+
+Lifecycle: `PENDING → ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED`,
+with `CANCELLED` allowed from any non-terminal state. `DELIVERED` and
+`CANCELLED` are terminal. Assignment happens only via the endpoint
+above; every other move goes through the status endpoint (each move
+writes one history row; terminal moves free the rider when idle).
+
+```bash
+# Advance status (description optional, max 500 chars)
+curl -X PATCH http://localhost:8081/api/parcels/<uuid>/status \
+  -H 'Content-Type: application/json' \
+  -d '{"status":"PICKED_UP","description":"Collected from Hall A"}'
+
+# Full history, oldest first
+curl http://localhost:8081/api/parcels/<uuid>/history
+
+# Tracking view: parcel + rider (if any) + full history
+curl http://localhost:8081/api/parcels/track/CC-XXXXXXXX
+```
+
 ## Rider & dispatch cheat sheet (Phase 4)
 
 ```bash

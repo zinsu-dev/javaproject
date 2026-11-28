@@ -7,21 +7,28 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.campuscourier.common.exception.InvalidStatusTransitionException;
 import com.campuscourier.common.exception.ParcelAlreadyAssignedException;
+import com.campuscourier.common.exception.ParcelNotFoundException;
 import com.campuscourier.common.exception.ResourceNotFoundException;
 import com.campuscourier.common.exception.RiderNotFoundException;
 import com.campuscourier.common.exception.RiderUnavailableException;
 import com.campuscourier.parcel.dto.ParcelResponse;
+import com.campuscourier.parcel.dto.StatusHistoryResponse;
+import com.campuscourier.parcel.dto.TrackingResponse;
 import com.campuscourier.parcel.model.DeliveryStatus;
 import com.campuscourier.parcel.model.DocumentParcel;
+import com.campuscourier.parcel.model.ParcelStatusHistory;
 import com.campuscourier.parcel.model.ParcelType;
 import com.campuscourier.parcel.service.ParcelService;
+import com.campuscourier.parcel.service.ParcelStatusService;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -46,6 +53,9 @@ class ParcelControllerTest {
 
     @MockitoBean
     private ParcelService parcelService;
+
+    @MockitoBean
+    private ParcelStatusService statusService;
 
     private static DocumentParcel document() {
         return new DocumentParcel("Ama", "Kofi", "Hall A", "Library", new BigDecimal("2.000"));
@@ -146,18 +156,23 @@ class ParcelControllerTest {
 
     @Test
     void trackByTrackingIdReturns200() throws Exception {
-        ParcelResponse response = ParcelResponse.from(document());
-        when(parcelService.findByTrackingId("CC-ABC123")).thenReturn(response);
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        TrackingResponse tracking = TrackingResponse.from(parcel, List.of());
+        when(statusService.trackByTrackingId("CC-ABC123")).thenReturn(tracking);
 
         mockMvc.perform(get("/api/parcels/track/{trackingId}", "CC-ABC123"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.trackingId").value(response.getTrackingId()));
+                .andExpect(jsonPath("$.parcel.trackingId").value(parcel.getTrackingId()))
+                .andExpect(jsonPath("$.parcel.status").value("PENDING"))
+                .andExpect(jsonPath("$.rider").doesNotExist())
+                .andExpect(jsonPath("$.history").isArray());
     }
 
     @Test
     void trackUnknownCodeReturns404() throws Exception {
-        when(parcelService.findByTrackingId("CC-NOPE"))
-                .thenThrow(new ResourceNotFoundException("Parcel not found with tracking ID: CC-NOPE"));
+        when(statusService.trackByTrackingId("CC-NOPE"))
+                .thenThrow(new ParcelNotFoundException("Parcel not found with tracking ID: CC-NOPE"));
 
         mockMvc.perform(get("/api/parcels/track/{trackingId}", "CC-NOPE"))
                 .andExpect(status().isNotFound())
@@ -285,6 +300,88 @@ class ParcelControllerTest {
                 .thenThrow(new RiderNotFoundException("Rider not found with id: " + riderId));
 
         mockMvc.perform(post("/api/parcels/{parcelId}/assign/{riderId}", parcelId, riderId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void patchValidTransitionReturns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        DocumentParcel pickedUp =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        pickedUp.setStatus(DeliveryStatus.PICKED_UP);
+        ParcelResponse response = ParcelResponse.from(pickedUp);
+        when(statusService.changeStatus(eq(id), any())).thenReturn(response);
+
+        String statusJson = """
+                {
+                  "status": "PICKED_UP",
+                  "description": "Collected from Hall A"
+                }
+                """;
+
+        mockMvc.perform(patch("/api/parcels/{id}/status", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(statusJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PICKED_UP"));
+    }
+
+    @Test
+    void patchInvalidTransitionReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(statusService.changeStatus(eq(id), any()))
+                .thenThrow(new InvalidStatusTransitionException(
+                        "Cannot change parcel status from PENDING to IN_TRANSIT."));
+
+        String statusJson = """
+                {
+                  "status": "IN_TRANSIT"
+                }
+                """;
+
+        mockMvc.perform(patch("/api/parcels/{id}/status", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(statusJson))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"));
+    }
+
+    @Test
+    void patchMissingStatusReturns400() throws Exception {
+        UUID id = UUID.randomUUID();
+
+        mockMvc.perform(patch("/api/parcels/{id}/status", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void getHistoryReturnsChronologicalList() throws Exception {
+        UUID id = UUID.randomUUID();
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        StatusHistoryResponse pending = StatusHistoryResponse.from(
+                new ParcelStatusHistory(parcel, DeliveryStatus.PENDING, "Parcel registered"));
+        when(statusService.getHistory(id)).thenReturn(List.of(pending));
+
+        mockMvc.perform(get("/api/parcels/{id}/history", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[0].status").value("PENDING"))
+                .andExpect(jsonPath("$[0].description").value("Parcel registered"));
+    }
+
+    @Test
+    void getHistoryForUnknownParcelReturns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(statusService.getHistory(id))
+                .thenThrow(new ParcelNotFoundException("Parcel not found with id: " + id));
+
+        mockMvc.perform(get("/api/parcels/{id}/history", id))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }

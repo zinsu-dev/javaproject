@@ -11,7 +11,9 @@ import com.campuscourier.parcel.dto.UpdateParcelRequest;
 import com.campuscourier.parcel.factory.ParcelFactory;
 import com.campuscourier.parcel.model.DeliveryStatus;
 import com.campuscourier.parcel.model.Parcel;
+import com.campuscourier.parcel.model.ParcelStatusHistory;
 import com.campuscourier.parcel.repository.ParcelRepository;
+import com.campuscourier.parcel.repository.ParcelStatusHistoryRepository;
 import com.campuscourier.rider.model.DispatchRider;
 import com.campuscourier.rider.repository.DispatchRiderRepository;
 import com.campuscourier.rider.service.RiderService;
@@ -33,15 +35,18 @@ public class ParcelService {
 
     private final ParcelRepository parcelRepository;
     private final DispatchRiderRepository riderRepository;
+    private final ParcelStatusHistoryRepository historyRepository;
     private final ParcelFactory parcelFactory;
 
     // Constructor injection: dependencies are explicit, and tests can
     // pass Mockito fakes without starting Spring.
     public ParcelService(ParcelRepository parcelRepository,
                          DispatchRiderRepository riderRepository,
+                         ParcelStatusHistoryRepository historyRepository,
                          ParcelFactory parcelFactory) {
         this.parcelRepository = parcelRepository;
         this.riderRepository = riderRepository;
+        this.historyRepository = historyRepository;
         this.parcelFactory = parcelFactory;
     }
 
@@ -68,7 +73,12 @@ public class ParcelService {
                     "Tracking ID already exists: " + parcel.getTrackingId());
         }
 
-        return ParcelResponse.from(parcelRepository.save(parcel));
+        Parcel saved = parcelRepository.save(parcel);
+        // Initial trail entry, same transaction: a parcel is born PENDING.
+        // Parcel first (the history row's parcel_id FK needs the saved row).
+        historyRepository.save(new ParcelStatusHistory(
+                saved, DeliveryStatus.PENDING, "Parcel registered"));
+        return ParcelResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
@@ -113,6 +123,9 @@ public class ParcelService {
     public void delete(UUID id) {
         Parcel parcel = findEntityById(id);
         DispatchRider rider = parcel.getRider();
+        // History rows reference the parcel (FK): remove the trail first,
+        // then the parcel. Rider rows are never touched by parcel deletion.
+        historyRepository.deleteByParcelId(id);
         parcelRepository.delete(parcel);
         // Deleting an assigned parcel frees the rider (if they have no
         // other active parcel) so nobody stays stuck unavailable.
@@ -158,6 +171,11 @@ public class ParcelService {
         parcel.setRider(rider);
         parcel.setStatus(DeliveryStatus.ASSIGNED);
         rider.setAvailable(Boolean.FALSE);
+        // Trail entry first (fail fast on audit problems), then the rows —
+        // one transaction, so all of it commits or none of it does.
+        historyRepository.save(new ParcelStatusHistory(
+                parcel, DeliveryStatus.ASSIGNED,
+                "Assigned to rider " + rider.getFullName()));
         parcelRepository.save(parcel);
         riderRepository.save(rider);
         return ParcelResponse.from(parcel);

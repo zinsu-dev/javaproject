@@ -23,8 +23,10 @@ import com.campuscourier.parcel.model.BulkFreight;
 import com.campuscourier.parcel.model.DeliveryStatus;
 import com.campuscourier.parcel.model.DocumentParcel;
 import com.campuscourier.parcel.model.FragileParcel;
+import com.campuscourier.parcel.model.ParcelStatusHistory;
 import com.campuscourier.parcel.model.ParcelType;
 import com.campuscourier.parcel.repository.ParcelRepository;
+import com.campuscourier.parcel.repository.ParcelStatusHistoryRepository;
 import com.campuscourier.rider.model.DispatchRider;
 import com.campuscourier.rider.repository.DispatchRiderRepository;
 import java.math.BigDecimal;
@@ -34,6 +36,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -52,13 +55,17 @@ class ParcelServiceTest {
     @Mock
     private DispatchRiderRepository riderRepository;
 
+    @Mock
+    private ParcelStatusHistoryRepository historyRepository;
+
     private ParcelService parcelService;
 
     // Real factory (not a mock): the correct-subclass wiring is genuinely
     // exercised, while the database stays faked.
     @BeforeEach
     void setUp() {
-        parcelService = new ParcelService(parcelRepository, riderRepository, new ParcelFactory());
+        parcelService = new ParcelService(
+                parcelRepository, riderRepository, historyRepository, new ParcelFactory());
     }
 
     private static CreateParcelRequest createRequest(ParcelType type) {
@@ -96,6 +103,12 @@ class ParcelServiceTest {
         assertTrue(new BigDecimal("500").compareTo(response.getTotalFee()) == 0);
         assertTrue(response.getTrackingId().startsWith("CC-"));
         verify(parcelRepository).save(any(DocumentParcel.class));
+
+        // Same transaction also writes the initial PENDING trail entry.
+        ArgumentCaptor<ParcelStatusHistory> history =
+                ArgumentCaptor.forClass(ParcelStatusHistory.class);
+        verify(historyRepository).save(history.capture());
+        assertEquals(DeliveryStatus.PENDING, history.getValue().getStatus());
     }
 
     @Test
@@ -217,6 +230,8 @@ class ParcelServiceTest {
 
         parcelService.delete(id);
 
+        // Trail rows are removed first (FK), then the parcel itself.
+        verify(historyRepository).deleteByParcelId(id);
         verify(parcelRepository).delete(parcel);
     }
 
@@ -255,6 +270,12 @@ class ParcelServiceTest {
         assertEquals(Boolean.FALSE, rider.isAvailable());
         verify(parcelRepository).save(parcel);
         verify(riderRepository).save(rider);
+
+        // Exactly one ASSIGNED trail entry for the single status change.
+        ArgumentCaptor<ParcelStatusHistory> history =
+                ArgumentCaptor.forClass(ParcelStatusHistory.class);
+        verify(historyRepository).save(history.capture());
+        assertEquals(DeliveryStatus.ASSIGNED, history.getValue().getStatus());
     }
 
     @Test
