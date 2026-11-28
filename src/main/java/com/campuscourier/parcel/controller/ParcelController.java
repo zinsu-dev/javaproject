@@ -76,4 +76,17 @@ public class ParcelController {
         parcelService.delete(id);
         return ResponseEntity.noContent().build();
     }
+
+    /**
+     * Dispatch: assign an available rider to a PENDING parcel.
+     * Parcel → ASSIGNED, rider → unavailable, atomically (see service).
+     * Misuse returns 404 (unknown parcel/rider) or 409 (busy rider,
+     * non-PENDING parcel) — never a half-written assignment.
+     */
+    @PostMapping("/{parcelId}/assign/{riderId}")
+    public ResponseEntity<ParcelResponse> assignRider(
+            @PathVariable UUID parcelId,
+            @PathVariable UUID riderId) {
+        return ResponseEntity.ok(parcelService.assignRider(parcelId, riderId));
+    }
 }

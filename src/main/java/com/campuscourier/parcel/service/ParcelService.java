@@ -1,21 +1,28 @@
 package com.campuscourier.parcel.service;
 
 import com.campuscourier.common.exception.DuplicateTrackingIdException;
-import com.campuscourier.common.exception.ResourceNotFoundException;
+import com.campuscourier.common.exception.ParcelAlreadyAssignedException;
+import com.campuscourier.common.exception.ParcelNotFoundException;
+import com.campuscourier.common.exception.RiderNotFoundException;
+import com.campuscourier.common.exception.RiderUnavailableException;
 import com.campuscourier.parcel.dto.CreateParcelRequest;
 import com.campuscourier.parcel.dto.ParcelResponse;
 import com.campuscourier.parcel.dto.UpdateParcelRequest;
 import com.campuscourier.parcel.factory.ParcelFactory;
+import com.campuscourier.parcel.model.DeliveryStatus;
 import com.campuscourier.parcel.model.Parcel;
 import com.campuscourier.parcel.repository.ParcelRepository;
+import com.campuscourier.rider.model.DispatchRider;
+import com.campuscourier.rider.repository.DispatchRiderRepository;
+import com.campuscourier.rider.service.RiderService;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Parcel business logic. The controller handles HTTP, the repository
- * handles SQL — everything in between lives here.
+ * Parcel business logic. The controller handles HTTP, the repositories
+ * handle SQL — everything in between lives here.
  *
  * TRANSACTIONS: @Transactional on write methods means "all database
  * changes in this method succeed or roll back together". Read methods
@@ -25,12 +32,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class ParcelService {
 
     private final ParcelRepository parcelRepository;
+    private final DispatchRiderRepository riderRepository;
     private final ParcelFactory parcelFactory;
 
     // Constructor injection: dependencies are explicit, and tests can
     // pass Mockito fakes without starting Spring.
-    public ParcelService(ParcelRepository parcelRepository, ParcelFactory parcelFactory) {
+    public ParcelService(ParcelRepository parcelRepository,
+                         DispatchRiderRepository riderRepository,
+                         ParcelFactory parcelFactory) {
         this.parcelRepository = parcelRepository;
+        this.riderRepository = riderRepository;
         this.parcelFactory = parcelFactory;
     }
 
@@ -76,7 +87,7 @@ public class ParcelService {
     @Transactional(readOnly = true)
     public ParcelResponse findByTrackingId(String trackingId) {
         Parcel parcel = parcelRepository.findByTrackingId(trackingId)
-                .orElseThrow(() -> new ResourceNotFoundException(
+                .orElseThrow(() -> new ParcelNotFoundException(
                         "Parcel not found with tracking ID: " + trackingId));
         return ParcelResponse.from(parcel);
     }
@@ -101,12 +112,79 @@ public class ParcelService {
     @Transactional
     public void delete(UUID id) {
         Parcel parcel = findEntityById(id);
+        DispatchRider rider = parcel.getRider();
         parcelRepository.delete(parcel);
+        // Deleting an assigned parcel frees the rider (if they have no
+        // other active parcel) so nobody stays stuck unavailable.
+        if (rider != null) {
+            refreshRiderAvailability(rider.getId());
+        }
+    }
+
+    /**
+     * Assigns an available rider to a PENDING parcel.
+     *
+     * One @Transactional unit: parcel status → ASSIGNED, rider linked,
+     * rider → unavailable. If ANY check fails, nothing is written —
+     * neither entity is left partially updated.
+     */
+    @Transactional
+    public ParcelResponse assignRider(UUID parcelId, UUID riderId) {
+        Parcel parcel = findEntityById(parcelId);
+        DispatchRider rider = riderRepository.findById(riderId)
+                .orElseThrow(() -> new RiderNotFoundException(
+                        "Rider not found with id: " + riderId));
+
+        // Only a fresh PENDING parcel may take a rider. Anything else
+        // is already assigned, under delivery, or closed history.
+        if (parcel.getStatus() != DeliveryStatus.PENDING) {
+            throw new ParcelAlreadyAssignedException(
+                    "Parcel " + parcel.getTrackingId() + " is already "
+                            + parcel.getStatus() + " and cannot be assigned.");
+        }
+
+        // Belt and braces: the flag says available AND no active parcel
+        // may reference this rider. If the data ever disagrees, heal the
+        // flag and refuse — never dispatch a busy rider.
+        if (Boolean.FALSE.equals(rider.isAvailable())
+                || parcelRepository.existsByRiderIdAndStatusIn(
+                        riderId, RiderService.ACTIVE_STATUSES)) {
+            rider.setAvailable(Boolean.FALSE);
+            riderRepository.save(rider);
+            throw new RiderUnavailableException(
+                    "Rider is currently unavailable: " + riderId);
+        }
+
+        parcel.setRider(rider);
+        parcel.setStatus(DeliveryStatus.ASSIGNED);
+        rider.setAvailable(Boolean.FALSE);
+        parcelRepository.save(parcel);
+        riderRepository.save(rider);
+        return ParcelResponse.from(parcel);
+    }
+
+    /**
+     * Recomputes one rider's availability from their actual parcels:
+     * available only when NO active parcel references them.
+     *
+     * No REST endpoint calls this directly (clients must never flip
+     * availability by hand). The delivery-status flow of a later phase
+     * will call it whenever a parcel reaches DELIVERED or CANCELLED.
+     */
+    @Transactional
+    public void refreshRiderAvailability(UUID riderId) {
+        DispatchRider rider = riderRepository.findById(riderId)
+                .orElseThrow(() -> new RiderNotFoundException(
+                        "Rider not found with id: " + riderId));
+        boolean hasActive = parcelRepository.existsByRiderIdAndStatusIn(
+                riderId, RiderService.ACTIVE_STATUSES);
+        rider.setAvailable(!hasActive);
+        riderRepository.save(rider);
     }
 
     private Parcel findEntityById(UUID id) {
         return parcelRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(
+                .orElseThrow(() -> new ParcelNotFoundException(
                         "Parcel not found with id: " + id));
     }
 }

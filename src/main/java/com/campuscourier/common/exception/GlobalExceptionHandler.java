@@ -18,12 +18,14 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * pages. @RestControllerAdvice = "apply this to every controller".
  *
  * Status map:
- * - ResourceNotFoundException      → 404 (unknown id / tracking id)
+ * - ResourceNotFoundException      → 404 (unknown parcel / rider id)
  * - @Valid failures                → 400 (blank names, bad weight...)
  * - Unreadable JSON / bad enum     → 400 (e.g. parcelType "EXPRESS")
  * - Bad path variable type         → 400 (e.g. id "not-a-uuid")
  * - IllegalArgumentException       → 400 (domain rule broken)
- * - DuplicateTrackingIdException   → 409 (tracking id collision)
+ * - ConflictException (unavailable rider, assigned parcel, rider with
+ *   active/history parcels, duplicate tracking id) → 409
+ * - DataIntegrityViolationException (DB constraint backstop) → 409
  * - anything else                  → 500 with a SAFE generic message
  */
 @RestControllerAdvice
@@ -67,15 +69,16 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
     }
 
-    @ExceptionHandler({DuplicateTrackingIdException.class, DataIntegrityViolationException.class})
+    @ExceptionHandler({ConflictException.class, DataIntegrityViolationException.class})
     public ResponseEntity<ApiError> handleConflict(
             RuntimeException ex, HttpServletRequest request) {
-        // The database unique constraint is the final backstop: even if a
-        // tracking-id collision slipped past the service check, the client
-        // still gets a clean 409 instead of a raw SQL error.
-        String message = ex instanceof DuplicateTrackingIdException
+        // ConflictException carries its own clear message (unavailable
+        // rider, assigned parcel, duplicate tracking id...). A raw
+        // DataIntegrityViolationException (unique/FK constraint hit at the
+        // database) gets a generic message — never the raw SQL error.
+        String message = ex instanceof ConflictException
                 ? ex.getMessage()
-                : "Duplicate value violates a uniqueness rule (e.g. tracking ID already exists).";
+                : "Request conflicts with existing data.";
         return build(HttpStatus.CONFLICT, message, request);
     }
 

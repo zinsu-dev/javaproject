@@ -19,5 +19,23 @@ public enum DeliveryStatus {
     /** Parcel handed over to the recipient. */
     DELIVERED,
     /** Registration cancelled before delivery. */
-    CANCELLED
+    CANCELLED;
+
+    /**
+     * A parcel is ACTIVE while a rider is responsible for it:
+     * ASSIGNED, PICKED_UP or IN_TRANSIT. Used for rider-availability
+     * rules — a rider with any active parcel must stay unavailable.
+     */
+    public boolean isActive() {
+        return this == ASSIGNED || this == PICKED_UP || this == IN_TRANSIT;
+    }
+
+    /**
+     * Terminal states: DELIVERED or CANCELLED. Once every parcel of a
+     * rider is terminal (or the rider has no parcels), the rider may
+     * become available again.
+     */
+    public boolean isTerminal() {
+        return this == DELIVERED || this == CANCELLED;
+    }
 }

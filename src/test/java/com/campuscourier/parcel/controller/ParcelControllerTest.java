@@ -13,8 +13,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.campuscourier.common.exception.ParcelAlreadyAssignedException;
 import com.campuscourier.common.exception.ResourceNotFoundException;
+import com.campuscourier.common.exception.RiderNotFoundException;
+import com.campuscourier.common.exception.RiderUnavailableException;
 import com.campuscourier.parcel.dto.ParcelResponse;
+import com.campuscourier.parcel.model.DeliveryStatus;
 import com.campuscourier.parcel.model.DocumentParcel;
 import com.campuscourier.parcel.model.ParcelType;
 import com.campuscourier.parcel.service.ParcelService;
@@ -230,5 +234,58 @@ class ParcelControllerTest {
         mockMvc.perform(get("/api/parcels/{id}", "not-a-uuid"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void assignRiderReturns200WithAssignedStatus() throws Exception {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        DocumentParcel assigned =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        assigned.setStatus(DeliveryStatus.ASSIGNED);
+        ParcelResponse response = ParcelResponse.from(assigned);
+        when(parcelService.assignRider(eq(parcelId), eq(riderId))).thenReturn(response);
+
+        mockMvc.perform(post("/api/parcels/{parcelId}/assign/{riderId}", parcelId, riderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andExpect(jsonPath("$.trackingId").value(response.getTrackingId()));
+    }
+
+    @Test
+    void assignUnavailableRiderReturns409() throws Exception {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        when(parcelService.assignRider(eq(parcelId), eq(riderId)))
+                .thenThrow(new RiderUnavailableException("Rider is currently unavailable: " + riderId));
+
+        mockMvc.perform(post("/api/parcels/{parcelId}/assign/{riderId}", parcelId, riderId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"));
+    }
+
+    @Test
+    void assignAlreadyAssignedParcelReturns409() throws Exception {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        when(parcelService.assignRider(eq(parcelId), eq(riderId)))
+                .thenThrow(new ParcelAlreadyAssignedException("Parcel is already ASSIGNED."));
+
+        mockMvc.perform(post("/api/parcels/{parcelId}/assign/{riderId}", parcelId, riderId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void assignMissingRiderReturns404() throws Exception {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        when(parcelService.assignRider(eq(parcelId), eq(riderId)))
+                .thenThrow(new RiderNotFoundException("Rider not found with id: " + riderId));
+
+        mockMvc.perform(post("/api/parcels/{parcelId}/assign/{riderId}", parcelId, riderId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
     }
 }

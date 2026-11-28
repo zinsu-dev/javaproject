@@ -1,6 +1,9 @@
 package com.campuscourier.parcel.repository;
 
+import com.campuscourier.parcel.model.DeliveryStatus;
 import com.campuscourier.parcel.model.Parcel;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -17,4 +20,15 @@ public interface ParcelRepository extends JpaRepository<Parcel, UUID> {
     Optional<Parcel> findByTrackingId(String trackingId);
 
     boolean existsByTrackingId(String trackingId);
+
+    /** All parcels (active or historical) ever assigned to a rider. */
+    List<Parcel> findByRiderId(UUID riderId);
+
+    boolean existsByRiderId(UUID riderId);
+
+    /**
+     * Used for rider-availability rules: a rider with ANY parcel in one
+     * of these statuses must stay unavailable.
+     */
+    boolean existsByRiderIdAndStatusIn(UUID riderId, Collection<DeliveryStatus> statuses);
 }

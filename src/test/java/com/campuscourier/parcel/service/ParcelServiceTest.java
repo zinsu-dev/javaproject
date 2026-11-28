@@ -1,15 +1,20 @@
 package com.campuscourier.parcel.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.campuscourier.common.exception.DuplicateTrackingIdException;
-import com.campuscourier.common.exception.ResourceNotFoundException;
+import com.campuscourier.common.exception.ParcelAlreadyAssignedException;
+import com.campuscourier.common.exception.ParcelNotFoundException;
+import com.campuscourier.common.exception.RiderNotFoundException;
+import com.campuscourier.common.exception.RiderUnavailableException;
 import com.campuscourier.parcel.dto.CreateParcelRequest;
 import com.campuscourier.parcel.dto.ParcelResponse;
 import com.campuscourier.parcel.dto.UpdateParcelRequest;
@@ -20,6 +25,8 @@ import com.campuscourier.parcel.model.DocumentParcel;
 import com.campuscourier.parcel.model.FragileParcel;
 import com.campuscourier.parcel.model.ParcelType;
 import com.campuscourier.parcel.repository.ParcelRepository;
+import com.campuscourier.rider.model.DispatchRider;
+import com.campuscourier.rider.repository.DispatchRiderRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -42,13 +49,16 @@ class ParcelServiceTest {
     @Mock
     private ParcelRepository parcelRepository;
 
+    @Mock
+    private DispatchRiderRepository riderRepository;
+
     private ParcelService parcelService;
 
     // Real factory (not a mock): the correct-subclass wiring is genuinely
     // exercised, while the database stays faked.
     @BeforeEach
     void setUp() {
-        parcelService = new ParcelService(parcelRepository, new ParcelFactory());
+        parcelService = new ParcelService(parcelRepository, riderRepository, new ParcelFactory());
     }
 
     private static CreateParcelRequest createRequest(ParcelType type) {
@@ -151,7 +161,7 @@ class ParcelServiceTest {
         UUID id = UUID.randomUUID();
         when(parcelRepository.findById(id)).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> parcelService.findById(id));
+        assertThrows(ParcelNotFoundException.class, () -> parcelService.findById(id));
     }
 
     @Test
@@ -169,7 +179,7 @@ class ParcelServiceTest {
     void findByTrackingIdThrows404WhenMissing() {
         when(parcelRepository.findByTrackingId("CC-NOPE")).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class,
+        assertThrows(ParcelNotFoundException.class,
                 () -> parcelService.findByTrackingId("CC-NOPE"));
     }
 
@@ -194,7 +204,7 @@ class ParcelServiceTest {
         UUID id = UUID.randomUUID();
         when(parcelRepository.findById(id)).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class,
+        assertThrows(ParcelNotFoundException.class,
                 () -> parcelService.update(id, updateRequest()));
     }
 
@@ -215,7 +225,122 @@ class ParcelServiceTest {
         UUID id = UUID.randomUUID();
         when(parcelRepository.findById(id)).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> parcelService.delete(id));
+        assertThrows(ParcelNotFoundException.class, () -> parcelService.delete(id));
         verify(parcelRepository, never()).delete(any());
+    }
+
+    // ---------- assignment ----------
+
+    private static DispatchRider availableRider() {
+        return new DispatchRider("Yaw Mensah", "0244123456");
+    }
+
+    @Test
+    void assignLinksRiderMarksAssignedAndBusiesRider() {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        DispatchRider rider = availableRider();
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(riderRepository.findById(riderId)).thenReturn(Optional.of(rider));
+        when(parcelRepository.existsByRiderIdAndStatusIn(eq(riderId), any()))
+                .thenReturn(false);
+
+        ParcelResponse response = parcelService.assignRider(parcelId, riderId);
+
+        assertEquals(DeliveryStatus.ASSIGNED, response.getStatus());
+        assertEquals(DeliveryStatus.ASSIGNED, parcel.getStatus());
+        assertEquals(rider, parcel.getRider());
+        assertEquals(Boolean.FALSE, rider.isAvailable());
+        verify(parcelRepository).save(parcel);
+        verify(riderRepository).save(rider);
+    }
+
+    @Test
+    void assignRejectsUnavailableRider() {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        DispatchRider busy = availableRider();
+        busy.setAvailable(Boolean.FALSE);
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(riderRepository.findById(riderId)).thenReturn(Optional.of(busy));
+
+        assertThrows(RiderUnavailableException.class,
+                () -> parcelService.assignRider(parcelId, riderId));
+        // Nothing written: parcel untouched, still PENDING and riderless.
+        assertEquals(DeliveryStatus.PENDING, parcel.getStatus());
+        assertNull(parcel.getRider());
+        verify(parcelRepository, never()).save(any());
+    }
+
+    @Test
+    void assignRejectsMissingParcel() {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.empty());
+
+        assertThrows(ParcelNotFoundException.class,
+                () -> parcelService.assignRider(parcelId, riderId));
+        verify(riderRepository, never()).findById(any());
+    }
+
+    @Test
+    void assignRejectsMissingRider() {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(riderRepository.findById(riderId)).thenReturn(Optional.empty());
+
+        assertThrows(RiderNotFoundException.class,
+                () -> parcelService.assignRider(parcelId, riderId));
+        assertEquals(DeliveryStatus.PENDING, parcel.getStatus());
+    }
+
+    @Test
+    void assignRejectsAlreadyAssignedParcel() {
+        UUID parcelId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        parcel.setStatus(DeliveryStatus.ASSIGNED);
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(riderRepository.findById(riderId)).thenReturn(Optional.of(availableRider()));
+
+        assertThrows(ParcelAlreadyAssignedException.class,
+                () -> parcelService.assignRider(parcelId, riderId));
+        verify(parcelRepository, never()).save(any());
+        verify(riderRepository, never()).save(any());
+    }
+
+    @Test
+    void refreshFreesRiderWithOnlyTerminalParcels() {
+        UUID riderId = UUID.randomUUID();
+        DispatchRider rider = availableRider();
+        rider.setAvailable(Boolean.FALSE);
+        when(riderRepository.findById(riderId)).thenReturn(Optional.of(rider));
+        when(parcelRepository.existsByRiderIdAndStatusIn(eq(riderId), any()))
+                .thenReturn(false);
+
+        parcelService.refreshRiderAvailability(riderId);
+
+        assertEquals(Boolean.TRUE, rider.isAvailable());
+    }
+
+    @Test
+    void refreshKeepsRiderBusyWithActiveParcel() {
+        UUID riderId = UUID.randomUUID();
+        DispatchRider rider = availableRider();
+        when(riderRepository.findById(riderId)).thenReturn(Optional.of(rider));
+        when(parcelRepository.existsByRiderIdAndStatusIn(eq(riderId), any()))
+                .thenReturn(true);
+
+        parcelService.refreshRiderAvailability(riderId);
+
+        assertEquals(Boolean.FALSE, rider.isAvailable());
     }
 }

@@ -73,6 +73,33 @@ curl -X PUT http://localhost:8081/api/parcels/<uuid> \
 
 # Delete → 204 No Content
 curl -X DELETE http://localhost:8081/api/parcels/<uuid>
+
+# Assign a rider → 200 (parcel becomes ASSIGNED, rider unavailable)
+curl -X POST http://localhost:8081/api/parcels/<parcelUuid>/assign/<riderUuid>
+```
+
+## Rider & dispatch cheat sheet (Phase 4)
+
+```bash
+# Register a rider → 201 (always starts available)
+curl -X POST http://localhost:8081/api/riders \
+  -H 'Content-Type: application/json' \
+  -d '{"fullName":"Yaw Mensah","phoneNumber":"0244123456"}'
+
+# List riders / only free riders
+curl http://localhost:8081/api/riders
+curl http://localhost:8081/api/riders/available
+
+# Rider details, update, parcels of a rider
+curl http://localhost:8081/api/riders/<uuid>
+curl -X PUT http://localhost:8081/api/riders/<uuid> \
+  -H 'Content-Type: application/json' \
+  -d '{"fullName":"Yaw Mensah","phoneNumber":"0277777777"}'
+curl http://localhost:8081/api/riders/<uuid>/parcels
+
+# Delete → 204 (refused with 409 while the rider owns active
+# parcels or protected parcel history)
+curl -X DELETE http://localhost:8081/api/riders/<uuid>
 ```
 
 `parcelType` is `DOCUMENT`, `FRAGILE` or `BULK` (anything else → 400).
