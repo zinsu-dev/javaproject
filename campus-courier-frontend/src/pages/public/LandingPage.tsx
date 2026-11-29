@@ -12,7 +12,6 @@ import {
   Search,
   ShieldCheck,
 } from 'lucide-react';
-import { Footer, Navbar } from '../../components/layout/Navbar';
 import { Button } from '../../components/common/Button';
 import { paths } from '../../routes/paths';
 import { useAuth } from '../../contexts/AuthContext';
@@ -68,8 +67,6 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen bg-white">
-      <Navbar />
-
       {/* ---------- Hero: centered, single column ---------- */}
       <section className="border-b border-slate-100 bg-gradient-to-b from-navy-50 to-white">
         <div className="mx-auto max-w-3xl px-4 pb-12 pt-14 text-center sm:px-6 sm:pt-20">
@@ -237,7 +234,6 @@ export function LandingPage() {
         </p>
       </section>
 
-      <Footer />
     </div>
   );
 }
