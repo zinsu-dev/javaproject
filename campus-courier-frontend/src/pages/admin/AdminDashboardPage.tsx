@@ -10,13 +10,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Bike, Package, PackageCheck, Truck, UserPlus } from 'lucide-react';
+import { Bike, Package, PackageCheck, Truck, UserCheck, UserPlus } from 'lucide-react';
 import { useParcels } from '../../hooks/useParcels';
 import { useAvailableRiders, useRiders } from '../../hooks/useRiders';
 import { Card, CardTitle, PageHeader } from '../../components/common/Card';
 import { ErrorState, SkeletonCard } from '../../components/common/States';
 import { StatCard } from '../../components/dashboard/StatCard';
-import { StatusBadge } from '../../components/common/Badge';
+import { AvailabilityBadge, StatusBadge } from '../../components/common/Badge';
 import { paths } from '../../routes/paths';
 import { Button } from '../../components/common/Button';
 import { useNavigate } from 'react-router-dom';
@@ -168,16 +168,17 @@ export function AdminDashboardPage() {
             </Card>
           </div>
 
-          <Card className="mt-4">
-            <CardTitle
-              action={
-                <Link to={paths.admin.parcels} className="text-sm font-medium text-accent-700 hover:underline">
-                  Manage parcels
-                </Link>
-              }
-            >
-              Latest parcels
-            </CardTitle>
+          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardTitle
+                action={
+                  <Link to={paths.admin.parcels} className="text-sm font-medium text-accent-700 hover:underline">
+                    Manage parcels
+                  </Link>
+                }
+              >
+                Latest parcels
+              </CardTitle>
             <ul className="divide-y divide-slate-100">
               {[...list].reverse().slice(0, 5).map((parcel) => (
                 <li key={parcel.id} className="flex items-center justify-between gap-3 py-2.5">
@@ -202,6 +203,76 @@ export function AdminDashboardPage() {
               ) : null}
             </ul>
           </Card>
+
+          <div className="space-y-4">
+            <Card>
+              <CardTitle>Quick actions</CardTitle>
+              <div className="grid gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate(paths.admin.assign)}
+                  className="flex items-center gap-3 rounded-input border border-slate-200 px-3 py-2.5 text-left transition-colors hover:border-navy-700 hover:bg-navy-50/50"
+                >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy-800 text-white">
+                    <UserCheck className="h-4 w-4" aria-hidden />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-medium text-navy-950">Dispatch a rider</span>
+                    <span className="block text-xs text-slate-500">Match parcels to free riders</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(paths.admin.riders)}
+                  className="flex items-center gap-3 rounded-input border border-slate-200 px-3 py-2.5 text-left transition-colors hover:border-navy-700 hover:bg-navy-50/50"
+                >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy-800 text-white">
+                    <Bike className="h-4 w-4" aria-hidden />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-medium text-navy-950">Provision a rider</span>
+                    <span className="block text-xs text-slate-500">Login + dispatch profile</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(paths.admin.deliveries)}
+                  className="flex items-center gap-3 rounded-input border border-slate-200 px-3 py-2.5 text-left transition-colors hover:border-navy-700 hover:bg-navy-50/50"
+                >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy-800 text-white">
+                    <Truck className="h-4 w-4" aria-hidden />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-medium text-navy-950">Watch deliveries</span>
+                    <span className="block text-xs text-slate-500">Live status across the fleet</span>
+                  </span>
+                </button>
+              </div>
+            </Card>
+            <Card>
+              <CardTitle
+                action={
+                  <Link to={paths.admin.riders} className="text-sm font-medium text-accent-700 hover:underline">
+                    All riders
+                  </Link>
+                }
+              >
+                Riders on duty
+              </CardTitle>
+              <ul className="space-y-2">
+                {(available.data ?? []).slice(0, 4).map((rider) => (
+                  <li key={rider.id} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="truncate font-medium text-navy-950">{rider.fullName}</span>
+                    <AvailabilityBadge available={rider.available} />
+                  </li>
+                ))}
+                {(available.data ?? []).length === 0 ? (
+                  <li className="py-2 text-sm text-slate-500">No riders free right now.</li>
+                ) : null}
+              </ul>
+            </Card>
+          </div>
+        </div>
         </>
       )}
     </div>

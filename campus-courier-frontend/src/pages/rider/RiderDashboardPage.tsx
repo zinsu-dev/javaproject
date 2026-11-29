@@ -36,21 +36,38 @@ export function RiderDashboardPage() {
         />
       ) : (
         <>
-          <Card>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-lg font-semibold text-navy-950">{profile.data.fullName}</p>
-                <p className="text-sm text-slate-500">{profile.data.phoneNumber}</p>
+          <section className="relative overflow-hidden rounded-2xl bg-navy-900 p-6 text-white sm:p-7">
+            <Bike
+              aria-hidden
+              className="pointer-events-none absolute -bottom-6 -right-6 h-40 w-40 text-white/[0.07]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <span
+                  aria-hidden
+                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent-500 text-lg font-bold text-navy-950"
+                >
+                  {profile.data.fullName
+                    .split(' ')
+                    .map((part) => part[0])
+                    .slice(0, 2)
+                    .join('')
+                    .toUpperCase()}
+                </span>
+                <div>
+                  <p className="text-lg font-bold">{profile.data.fullName}</p>
+                  <p className="text-sm text-navy-100">{profile.data.phoneNumber}</p>
+                </div>
               </div>
               <AvailabilityBadge available={profile.data.available} />
             </div>
             {!profile.data.available && active.length === 0 ? (
-              <p className="mt-3 rounded-input bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <p className="mt-4 rounded-input bg-white/10 px-3 py-2 text-sm text-white">
                 You are marked busy but have no active parcel — finish your
                 current delivery or ask dispatch to refresh your status.
               </p>
             ) : null}
-          </Card>
+          </section>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
             <StatCard label="Active deliveries" value={active.length} icon={Bike} tone="blue" />
