@@ -88,7 +88,7 @@ export function AppShell({
             <NavLink
               key={item.to}
               to={item.to}
-              end={item.to.split('/').length === 3}
+              end={item.to.split('/').length === 2}
               className={({ isActive }) =>
                 cn(
                   'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
@@ -195,7 +195,7 @@ export function AppShell({
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  end={item.to.split('/').length === 3}
+                  end={item.to.split('/').length === 2}
                   className={({ isActive }) =>
                     cn(
                       'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium',
