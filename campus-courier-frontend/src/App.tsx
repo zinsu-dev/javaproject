@@ -17,6 +17,8 @@ import { paths } from './routes/paths';
 import { AppShell } from './components/layout/AppShell';
 import { Footer, Navbar } from './components/layout/Navbar';
 import { ToastViewport } from './components/common/Toast';
+import { ConfigNotice } from './components/common/ConfigNotice';
+import { isApiConfigured } from './services/api';
 import { LandingPage } from './pages/public/LandingPage';
 import { NotFoundPage } from './pages/public/NotFoundPage';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -56,6 +58,14 @@ function RoleHome() {
 }
 
 export default function App() {
+  if (!isApiConfigured()) {
+    return (
+      <>
+        <ConfigNotice />
+        <ToastViewport />
+      </>
+    );
+  }
   return (
     <>
       <Routes>

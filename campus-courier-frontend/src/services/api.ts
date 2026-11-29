@@ -47,11 +47,20 @@ export function onUnauthorized(handler: UnauthorizedHandler): void {
 function baseUrl(): string {
   const url = import.meta.env.VITE_API_BASE_URL as string | undefined;
   if (!url) {
-    throw new Error(
-      'VITE_API_BASE_URL is not set. Copy .env.example to .env and restart the dev server.',
+    // Never throw at module load: a missing env var must degrade to a
+    // visible configuration notice, not a blank white screen. Requests
+    // made without a base URL fail loudly with a clear message instead.
+    console.error(
+      'VITE_API_BASE_URL is not set. Set it in your hosting provider ' +
+        '(e.g. Vercel project settings) and redeploy.',
     );
+    return '';
   }
   return url.replace(/\/$/, '');
+}
+
+export function isApiConfigured(): boolean {
+  return Boolean(import.meta.env.VITE_API_BASE_URL);
 }
 
 export const api = axios.create({
