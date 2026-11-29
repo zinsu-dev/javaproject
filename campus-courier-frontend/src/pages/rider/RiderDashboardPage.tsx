@@ -1,0 +1,86 @@
+import { Bike, CheckCircle2, History, Package } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { useMyRiderParcels, useMyRiderProfile } from '../../hooks/useRiders';
+import { Card, CardTitle, PageHeader } from '../../components/common/Card';
+import { ErrorState, Spinner } from '../../components/common/States';
+import { AvailabilityBadge } from '../../components/common/Badge';
+import { StatCard } from '../../components/dashboard/StatCard';
+import { ActiveDeliveryCard } from './ActiveDeliveryCard';
+
+/**
+ * Rider home: profile card, availability, current delivery with the next
+ * allowed action, and counts. Status changes are validated backend-side.
+ */
+export function RiderDashboardPage() {
+  const { user } = useAuth();
+  const profile = useMyRiderProfile();
+  const parcels = useMyRiderParcels();
+
+  const list = parcels.data ?? [];
+  const active = list.filter((p) => ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(p.status));
+  const delivered = list.filter((p) => p.status === 'DELIVERED');
+
+  return (
+    <div>
+      <PageHeader
+        title={`Welcome, ${user?.fullName.split(' ')[0] ?? 'rider'}`}
+        subtitle="Your deliveries, availability and history."
+      />
+      {profile.isLoading ? (
+        <Spinner label="Loading profile…" />
+      ) : profile.isError || !profile.data ? (
+        <ErrorState
+          title="No rider profile linked"
+          detail="Your login is not linked to a dispatch profile yet. Ask an administrator to link it."
+          onRetry={() => profile.refetch()}
+        />
+      ) : (
+        <>
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-lg font-semibold text-navy-950">{profile.data.fullName}</p>
+                <p className="text-sm text-slate-500">{profile.data.phoneNumber}</p>
+              </div>
+              <AvailabilityBadge available={profile.data.available} />
+            </div>
+            {!profile.data.available && active.length === 0 ? (
+              <p className="mt-3 rounded-input bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                You are marked busy but have no active parcel — finish your
+                current delivery or ask dispatch to refresh your status.
+              </p>
+            ) : null}
+          </Card>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <StatCard label="Active deliveries" value={active.length} icon={Bike} tone="blue" />
+            <StatCard label="Completed" value={delivered.length} icon={CheckCircle2} tone="emerald" />
+            <StatCard label="All assigned" value={list.length} icon={Package} tone="navy" />
+          </div>
+
+          <div className="mt-4">
+            <Card>
+              <CardTitle>Current delivery</CardTitle>
+              {parcels.isLoading ? (
+                <Spinner label="Loading parcels…" />
+              ) : parcels.isError ? (
+                <ErrorState detail="Could not load your parcels." onRetry={() => parcels.refetch()} />
+              ) : active.length === 0 ? (
+                <p className="flex items-center gap-2 text-sm text-slate-500">
+                  <History className="h-4 w-4" aria-hidden />
+                  No active delivery. New assignments appear here automatically.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {active.map((parcel) => (
+                    <ActiveDeliveryCard key={parcel.id} parcel={parcel} />
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
