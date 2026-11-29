@@ -1,6 +1,7 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LogOut, Package } from 'lucide-react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { LogOut, Menu, Package, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { paths } from '../../routes/paths';
 import { cn } from '../../utils/cn';
@@ -27,6 +28,9 @@ export function AppShell({
 }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const initials = (user?.fullName ?? '?')
     .split(' ')
@@ -36,9 +40,29 @@ export function AppShell({
     .toUpperCase();
 
   const handleLogout = () => {
+    setMenuOpen(false);
     logout();
     navigate(paths.home);
   };
+
+  // Close the drawer on navigation + Escape, and lock body scroll while open.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    closeButtonRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [menuOpen]);
 
   return (
     <div className="min-h-screen bg-canvas lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
@@ -108,7 +132,16 @@ export function AppShell({
       {/* ------- Main column ------- */}
       <div className="flex min-w-0 flex-col">
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
-          <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
+          <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:px-6">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open menu"
+              aria-expanded={menuOpen}
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-navy-900 lg:hidden"
+            >
+              <Menu className="h-5 w-5" aria-hidden />
+            </button>
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy-800 text-white lg:hidden">
               <Package className="h-5 w-5" aria-hidden />
             </span>
@@ -124,8 +157,40 @@ export function AppShell({
               <span className="hidden sm:inline">Log out</span>
             </button>
           </div>
-          <nav aria-label="Sections" className="border-t border-slate-100 lg:hidden">
-            <div className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 py-2 sm:px-6">
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+          <Outlet />
+        </main>
+      </div>
+
+      {/* ------- Mobile drawer ------- */}
+      {menuOpen ? (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <div
+            className="absolute inset-0 bg-navy-950/50"
+            onClick={() => setMenuOpen(false)}
+            aria-hidden
+          />
+          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-navy-950 text-slate-300 shadow-pop">
+            <div className="flex items-center justify-between px-4 pb-4 pt-5">
+              <span className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white">
+                  <Package className="h-4 w-4" aria-hidden />
+                </span>
+                <span className="text-sm font-bold text-white">Campus Courier</span>
+              </span>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Close menu"
+                className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" aria-hidden />
+              </button>
+            </div>
+            <nav aria-label="Sections" className="flex-1 space-y-1 overflow-y-auto px-3">
               {nav.map((item) => (
                 <NavLink
                   key={item.to}
@@ -133,25 +198,43 @@ export function AppShell({
                   end={item.to.split('/').length === 3}
                   className={({ isActive }) =>
                     cn(
-                      'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium',
+                      'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium',
                       isActive
-                        ? 'bg-navy-50 text-navy-900'
-                        : 'text-slate-600 hover:bg-slate-100',
+                        ? 'bg-white text-navy-950'
+                        : 'text-slate-300 hover:bg-white/5 hover:text-white',
                     )
                   }
                 >
-                  <item.icon className="h-4 w-4" aria-hidden />
+                  <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden />
                   {item.label}
                 </NavLink>
               ))}
+            </nav>
+            <div className="border-t border-white/10 p-4">
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-500 text-sm font-bold text-navy-950"
+                >
+                  {initials}
+                </span>
+                <div className="min-w-0 flex-1 leading-tight">
+                  <p className="truncate text-sm font-semibold text-white">{user?.fullName}</p>
+                  <p className="text-xs capitalize text-slate-400">{user?.role.toLowerCase()}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  aria-label="Log out"
+                  className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
             </div>
-          </nav>
-        </header>
-
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
-          <Outlet />
-        </main>
-      </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
