@@ -24,7 +24,7 @@ export function Navbar() {
         </Link>
         <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
           <a href="#how-it-works" className="hover:text-navy-800">How it works</a>
-          <a href="#services" className="hover:text-navy-800">Services</a>
+          <a href="#pricing" className="hover:text-navy-800">Pricing</a>
           <a href="#track" className="hover:text-navy-800">Track</a>
         </nav>
         <div className="flex items-center gap-2">
