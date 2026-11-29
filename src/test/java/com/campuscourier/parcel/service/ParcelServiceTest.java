@@ -149,6 +149,20 @@ class ParcelServiceTest {
     }
 
     @Test
+    void failedCreationLeavesNoRecordBehind() {
+        // Validation lives in the entity constructor, which runs BEFORE
+        // any repository call: an illegal weight fails fast and nothing
+        // (parcel or history row) is ever written.
+        CreateParcelRequest bad = createRequest(ParcelType.DOCUMENT);
+        bad.setWeight(BigDecimal.ZERO);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> parcelService.create(bad, TestUsers.customer()));
+        verify(parcelRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+    }
+
+    @Test
     void findAllMapsEveryParcel() {
         DocumentParcel first = new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
         FragileParcel second = new FragileParcel("A", "B", "X", "Y", new BigDecimal("1"));

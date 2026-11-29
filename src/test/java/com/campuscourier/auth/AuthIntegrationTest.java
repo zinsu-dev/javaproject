@@ -35,7 +35,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @SpringBootTest(properties = {
         "ADMIN_EMAIL=admin@test.local",
-        "ADMIN_PASSWORD=adminpass123"})
+        "ADMIN_PASSWORD=adminpass123",
+        // Own database: the bootstrap admin commits at startup (outside
+        // test transactions), so contexts must not share one H2 instance.
+        "spring.datasource.url=jdbc:h2:mem:authtestdb;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"})
 @AutoConfigureMockMvc
 @Transactional
 class AuthIntegrationTest {

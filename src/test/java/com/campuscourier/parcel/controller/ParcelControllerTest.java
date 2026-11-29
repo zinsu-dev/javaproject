@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -37,6 +38,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MvcResult;
 
 /**
  * HTTP tests for ParcelController WITHOUT a database or server.
@@ -461,5 +463,25 @@ class ParcelControllerTest extends ControllerSliceBase {
         mockMvc.perform(get("/api/parcels/{id}", "not-a-uuid"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void unexpectedFailureReturns500WithoutLeaking() throws Exception {
+        // A bug (or DB outage) mid-request must surface as a SAFE generic
+        // 500: no message from the exception, no stack trace, no internals.
+        asAdmin();
+        when(parcelService.findAll()).thenThrow(new RuntimeException("db password=hunter2"));
+
+        MvcResult result = mockMvc.perform(get("/api/parcels"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.error").value("Internal Server Error"))
+                .andReturn();
+
+        String body = result.getResponse().getContentAsString();
+        assertTrue(!body.contains("hunter2"), "must not leak exception details");
+        assertTrue(!body.contains("RuntimeException"), "must not leak class names");
+        assertTrue(!body.toLowerCase().contains("stacktrace"), "must not leak traces");
     }
 }

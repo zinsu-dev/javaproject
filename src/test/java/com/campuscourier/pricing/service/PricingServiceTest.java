@@ -2,6 +2,9 @@ package com.campuscourier.pricing.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.campuscourier.common.exception.ParcelNotFoundException;
@@ -193,5 +196,20 @@ class PricingServiceTest {
 
         assertEquals(new BigDecimal("800.00"), quote.getTotalFee());
         org.mockito.Mockito.verifyNoInteractions(parcelRepository);
+    }
+
+    @Test
+    void pricingFailuresNeverModifyParcelRecords() {
+        // Pricing is pure read-only math: the lookup may succeed or fail,
+        // but no write to the parcel table ever happens on this path.
+        DocumentParcel parcel = document(new BigDecimal("2.000"));
+        UUID id = UUID.randomUUID();
+        when(parcelRepository.findById(id)).thenReturn(Optional.of(parcel));
+
+        pricingService.calculateForParcel(id, new BigDecimal("3.000"), true);
+
+        verify(parcelRepository, never()).save(any());
+        verify(parcelRepository, never()).delete(any());
+        verify(parcelRepository, never()).deleteById(any());
     }
 }

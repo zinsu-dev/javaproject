@@ -242,10 +242,35 @@ separate means you can change the DB without breaking the React app.
 ## Tests
 
 ```bash
-./mvnw test   # H2 in PostgreSQL mode: runs the REAL Flyway migration,
-              # then Hibernate validates entities against it.
-              # Still not a live-Postgres proof — run one before production:
-              #   docker compose up -d && ./mvnw spring-boot:run
+./mvnw test   # H2 in PostgreSQL mode: runs the REAL Flyway migrations,
+              # then Hibernate validates entities against them.
+```
+
+### Testing against REAL PostgreSQL (recommended before production)
+
+The automated suite uses H2 in PostgreSQL-compatibility mode — portable,
+but not proof of PostgreSQL compatibility (no Docker here, so
+Testcontainers cannot run in this environment). Run this repeatable
+procedure on any machine with Docker before shipping:
+
+```bash
+# 1. Start the real database
+cp .env.example .env   # set a strong DB_PASSWORD inside
+docker compose up -d && sleep 8
+
+# 2. Boot the app against it (Flyway migrates, Hibernate validates)
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+#    Expect: "Successfully applied N migration(s)" and no validation errors.
+#    Swagger: http://localhost:8080/swagger-ui.html
+
+# 3. Exercise the full workflow (register → parcel → admin → rider →
+#    assign → pickup → transit → delivered → track), e.g. with the
+#    curl recipes in the cheat sheets above, plus one negative case
+#    per status code (400 invalid body, 401 no token, 403 wrong role,
+#    404 unknown id, 409 double-assign).
+
+# 4. Shut down cleanly (data persists in the pgdata volume)
+docker compose down
 ```
 
 Covers: fee polymorphism (`ParcelTest`), constructor validation, rider
