@@ -10,6 +10,8 @@ import com.campuscourier.parcel.dto.UpdateParcelStatusRequest;
 import com.campuscourier.parcel.service.ParcelService;
 import com.campuscourier.parcel.service.ParcelStatusService;
 import com.campuscourier.user.model.User;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
  * the HTTP response. Ownership (whose parcel is this?) is enforced
  * inside the services — roles alone cannot express "mine vs theirs".
  */
+@Tag(name = "Parcels", description = "Parcel registration, lookup, tracking and delivery-status changes. All endpoints need a Bearer token.")
 @RestController
 @RequestMapping("/api/parcels")
 public class ParcelController {
@@ -50,7 +53,8 @@ public class ParcelController {
         this.authService = authService;
     }
 
-    /** Register a parcel for the logged-in customer → 201 Created. */
+    @Operation(summary = "Register a parcel",
+            description = "CUSTOMER or ADMIN. Creates a PENDING parcel owned by the caller. 201 + Location on success, 400 on invalid input, 401 without token, 403 for RIDER.")
     @PostMapping
     @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN')")
     public ResponseEntity<ParcelResponse> create(@Valid @RequestBody CreateParcelRequest request) {
@@ -61,10 +65,8 @@ public class ParcelController {
                 .body(created);
     }
 
-    /**
-     * List parcels. ADMINs see everything; CUSTOMERs see only their own.
-     * RIDERs use GET /api/riders/me/parcels instead (403 here).
-     */
+    @Operation(summary = "List parcels (role-scoped)",
+            description = "ADMIN sees everything, CUSTOMER sees only their own, RIDER gets 403 here (use GET /api/riders/me/parcels). 200 with a JSON array (possibly empty).")
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'CUSTOMER')")
     public ResponseEntity<List<ParcelResponse>> findAll() {
@@ -75,14 +77,16 @@ public class ParcelController {
         return ResponseEntity.ok(parcelService.findByOwner(me));
     }
 
-    /** One parcel by UUID — owner, assigned rider, or ADMIN (else 404). */
+    @Operation(summary = "Get one parcel",
+            description = "Visible to ADMIN, the owning customer, or the assigned rider — anyone else gets 404 (no existence leak). 400 for a malformed UUID.")
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ParcelResponse> findById(@PathVariable UUID id) {
         return ResponseEntity.ok(parcelService.findById(id, authService.requireUser()));
     }
 
-    /** Track by the CC-XXXXXXXX code: parcel + rider + full history. */
+    @Operation(summary = "Track a parcel",
+            description = "Full view: parcel details + assigned rider (if any) + chronological history. Same visibility rule as single-parcel lookup. 404 for unknown codes.")
     @GetMapping("/track/{trackingId}")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<TrackingResponse> track(@PathVariable String trackingId) {
@@ -90,7 +94,8 @@ public class ParcelController {
                 statusService.trackByTrackingId(trackingId, authService.requireUser()));
     }
 
-    /** Replace the editable delivery details of a parcel (ADMIN only). */
+    @Operation(summary = "Update parcel details (ADMIN)",
+            description = "Replaces sender/recipient/pickup/destination/weight. Status, rider and fees cannot be changed here. 200, 400, 401, 403, 404.")
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ParcelResponse> update(
@@ -99,7 +104,8 @@ public class ParcelController {
         return ResponseEntity.ok(parcelService.update(id, request));
     }
 
-    /** Delete a parcel → 204 No Content (ADMIN only). */
+    @Operation(summary = "Delete a parcel (ADMIN)",
+            description = "Removes the parcel and its status history; frees the rider when idle. 204, 404. Never touches rider profiles.")
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
@@ -107,7 +113,8 @@ public class ParcelController {
         return ResponseEntity.noContent().build();
     }
 
-    /** Dispatch: assign an available rider (ADMIN only, atomic). */
+    @Operation(summary = "Assign a rider (ADMIN)",
+            description = "Atomically: parcel PENDING→ASSIGNED, rider linked and marked unavailable, history row written. 409 for busy rider or non-PENDING parcel; 404 for unknown ids.")
     @PostMapping("/{parcelId}/assign/{riderId}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ParcelResponse> assignRider(
@@ -116,7 +123,8 @@ public class ParcelController {
         return ResponseEntity.ok(parcelService.assignRider(parcelId, riderId));
     }
 
-    /** Advance (or cancel) a parcel. ADMINs any parcel; RIDERs only their own. */
+    @Operation(summary = "Advance or cancel a parcel",
+            description = "ADMINs any parcel; RIDERs only parcels assigned to them; CUSTOMERs get 403. Illegal steps and terminal states return 409. Terminal moves free idle riders.")
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasAnyRole('ADMIN', 'RIDER')")
     public ResponseEntity<ParcelResponse> changeStatus(
@@ -126,7 +134,8 @@ public class ParcelController {
                 statusService.changeStatus(id, request, authService.requireUser()));
     }
 
-    /** Full status history of a visible parcel, oldest first. */
+    @Operation(summary = "Parcel status history",
+            description = "Chronological trail (changedAt ascending) for a visible parcel. Same visibility rule as single-parcel lookup.")
     @GetMapping("/{id}/history")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<StatusHistoryResponse>> getHistory(

@@ -2,6 +2,9 @@
 
 Spring Boot 4.0.x · Java 21 · Maven · PostgreSQL · JPA · REST · Swagger.
 
+**Frontend integration starts here: [`docs/API_INTEGRATION.md`](docs/API_INTEGRATION.md)**
+— endpoints, auth flow, roles, fetch/Axios examples, env vars.
+
 ## Prerequisites
 
 | Tool | Version | Check |

@@ -6,6 +6,8 @@ import com.campuscourier.rider.dto.CreateRiderRequest;
 import com.campuscourier.rider.dto.RiderResponse;
 import com.campuscourier.rider.dto.UpdateRiderRequest;
 import com.campuscourier.rider.service.RiderService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  * management endpoint is ADMIN-only. The two /me endpoints serve the
  * logged-in rider's own profile and parcels.
  */
+@Tag(name = "Riders", description = "Dispatch-rider profiles and the rider's own view. Management is ADMIN-only.")
 @RestController
 @RequestMapping("/api/riders")
 public class RiderController {
@@ -41,6 +44,8 @@ public class RiderController {
     }
 
     /** Register a dispatch profile → 201 (ADMIN only). */
+    @Operation(summary = "Register a rider profile (ADMIN)",
+            description = "Creates a dispatch profile (starts available). 201 + Location, 400 on invalid input.")
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RiderResponse> register(@Valid @RequestBody CreateRiderRequest request) {
@@ -51,6 +56,8 @@ public class RiderController {
     }
 
     /** List every rider (ADMIN only — dispatch board). */
+    @Operation(summary = "List all riders (ADMIN)",
+            description = "Dispatch board. 200 with a JSON array (possibly empty).")
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<RiderResponse>> findAll() {
@@ -62,6 +69,8 @@ public class RiderController {
      * prefers the literal "available" mapping over the id template, so
      * /available never lands in findById.
      */
+    @Operation(summary = "List free riders (ADMIN)",
+            description = "Only riders with available=true. Used to pick who to dispatch.")
     @GetMapping("/available")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<RiderResponse>> findAvailable() {
@@ -69,6 +78,8 @@ public class RiderController {
     }
 
     /** The logged-in rider's own profile (404 when unlinked). */
+    @Operation(summary = "My rider profile",
+            description = "The dispatch profile linked to the logged-in rider login. 404 when unlinked.")
     @GetMapping("/me")
     @PreAuthorize("hasAnyRole('RIDER', 'ADMIN')")
     public ResponseEntity<RiderResponse> myProfile() {
@@ -76,6 +87,8 @@ public class RiderController {
     }
 
     /** Parcels assigned to the logged-in rider. */
+    @Operation(summary = "My assigned parcels",
+            description = "Current and historical parcels of the logged-in rider, oldest API contract first.")
     @GetMapping("/me/parcels")
     @PreAuthorize("hasAnyRole('RIDER', 'ADMIN')")
     public ResponseEntity<List<ParcelResponse>> myParcels() {
@@ -83,6 +96,8 @@ public class RiderController {
     }
 
     /** One rider by UUID (ADMIN only). A malformed UUID returns 400. */
+    @Operation(summary = "Get one rider (ADMIN)",
+            description = "400 for a malformed UUID, 404 for unknown ids.")
     @GetMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RiderResponse> findById(@PathVariable UUID id) {
@@ -90,6 +105,8 @@ public class RiderController {
     }
 
     /** Replace a rider's editable details (ADMIN only). */
+    @Operation(summary = "Update a rider (ADMIN)",
+            description = "Replaces name/phone. Availability is never set directly.")
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RiderResponse> update(
@@ -102,6 +119,8 @@ public class RiderController {
      * Delete a rider → 204 (ADMIN only). Refused with 409 while the rider
      * owns active parcels or protected parcel history (see RiderService).
      */
+    @Operation(summary = "Delete a rider (ADMIN)",
+            description = "204 on success. 409 while the rider owns active parcels or protected history — history is never silently deleted.")
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
@@ -110,6 +129,8 @@ public class RiderController {
     }
 
     /** Parcel history of one rider, as ParcelResponse DTOs (ADMIN only). */
+    @Operation(summary = "Rider parcel history (ADMIN)",
+            description = "All parcels ever assigned to a rider, as ParcelResponse DTOs.")
     @GetMapping("/{riderId}/parcels")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<ParcelResponse>> findParcelsByRider(
