@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Campus Courier — Design System</title>
+<style>
+  /* ============ THEME TOKENS (switch via the buttons up top) ============ */
+  :root, [data-theme="teal"] {
+    --brand-950:#0a2422; --brand-900:#0d3835; --brand-800:#0f4a46; --brand-700:#14605a;
+    --brand-100:#d7e9e4; --brand-50:#eef6f3;
+    --accent:#d97706; --accent-soft:#fef3c7; --accent-ink:#92400e;
+    --bg:#faf9f6; --surface:#ffffff; --ink:#101828; --muted:#667085;
+    --line:#e7e5e0; --ring:#0f4a46;
+  }
+  [data-theme="indigo"] {
+    --brand-950:#14122b; --brand-900:#1e1b4b; --brand-800:#2a2770; --brand-700:#35319a;
+    --brand-100:#dee0f8; --brand-50:#eef0fd;
+    --accent:#4f46e5; --accent-soft:#e4e6fd; --accent-ink:#3730a3;
+    --bg:#f8fafc; --surface:#ffffff; --ink:#101828; --muted:#64748b;
+    --line:#e6e8ef; --ring:#35319a;
+  }
+  [data-theme="ember"] {
+    --brand-950:#140f0c; --brand-900:#1c1917; --brand-800:#292524; --brand-700:#44403c;
+    --brand-100:#e9e2da; --brand-50:#f6f2ec;
+    --accent:#ea580c; --accent-soft:#ffedd5; --accent-ink:#9a3412;
+    --bg:#fafaf8; --surface:#ffffff; --ink:#1c1917; --muted:#78716c;
+    --line:#e9e5df; --ring:#292524;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px 96px; }
+  /* top bar */
+  .topbar { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .topbar-inner { max-width: 1080px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -0.01em; }
+  .brand-mark { width: 34px; height: 34px; border-radius: 9px; background: var(--brand-800); color: #fff; display: grid; place-items: center; font-size: 18px; }
+  .themes { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .themes button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 7px; }
+  .themes button[aria-pressed="true"] { border-color: var(--brand-800); box-shadow: 0 0 0 1px var(--brand-800); }
+  .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15); }
+  /* sections */
+  h1 { font-size: 34px; letter-spacing: -0.02em; margin: 40px 0 8px; }
+  .lede { color: var(--muted); font-size: 16px; max-width: 62ch; }
+  h2 { font-size: 21px; letter-spacing: -0.01em; margin: 56px 0 6px; padding-top: 8px; }
+  h2 + p.sub, .sub { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 760px) { .g2, .g3, .g4 { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 22px; } /* flat — no shadow by design */
+  .card h3 { font-size: 15px; margin-bottom: 14px; }
+  .caption { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  /* swatches */
+  .swatch { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  .swatch .c { height: 64px; }
+  .swatch .t { padding: 8px 10px; font-size: 12px; background: var(--surface); }
+  .swatch .t b { display: block; font-size: 12.5px; }
+  .swatch .t span { color: var(--muted); font-family: ui-monospace, monospace; }
+  /* type */
+  .type-row { display: flex; align-items: baseline; gap: 16px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+  .type-row:last-child { border: 0; }
+  .type-row small { color: var(--muted); font-size: 12px; min-width: 170px; font-family: ui-monospace, monospace; }
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; font-weight: 600; font-size: 14px; padding: 10px 18px; border: 1px solid transparent; cursor: pointer; }
+  .btn-primary { background: var(--brand-800); color: #fff; }
+  .btn-primary:hover { background: var(--brand-900); }
+  .btn-secondary { background: var(--surface); color: var(--brand-900); border-color: var(--line); }
+  .btn-secondary:hover { background: var(--brand-50); }
+  .btn-danger { background: #dc2626; color: #fff; }
+  .btn-ghost { background: transparent; color: var(--muted); }
+  .btn-ghost:hover { background: var(--brand-50); color: var(--brand-900); }
+  .btn-sm { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  /* inputs */
+  label.f { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .in, select.in, textarea.in { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 10px 12px; font-size: 14px; color: var(--ink); }
+  .in:focus { outline: 2px solid var(--ring); outline-offset: 0; border-color: var(--ring); }
+  .in.err { border-color: #f87171; }
+  .emsg { color: #dc2626; font-size: 13px; margin-top: 6px; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  /* badges */
+  .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; border: 1px solid transparent; }
+  .badge i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+  .b-pending { background: #fef3c7; color: #92400e; border-color: #fde68a; } .b-pending i { background: #f59e0b; }
+  .b-assigned { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; } .b-assigned i { background: #2563eb; }
+  .b-picked { background: #ede9fe; color: #6d28d9; border-color: #ddd6fe; } .b-picked i { background: #8b5cf6; }
+  .b-transit { background: #e0f2fe; color: #0369a1; border-color: #bae6fd; } .b-transit i { background: #0ea5e9; }
+  .b-done { background: #d1fae5; color: #065f46; border-color: #a7f3d0; } .b-done i { background: #10b981; }
+  .b-cancel { background: #ffe4e6; color: #be123c; border-color: #fecdd3; } .b-cancel i { background: #f43f5e; }
+  .b-type { background: var(--brand-50); color: var(--brand-800); border-color: var(--brand-100); }
+  .b-role { background: var(--brand-800); color: #fff; }
+  .b-avail { background: #d1fae5; color: #065f46; border-color: #a7f3d0; } .b-avail i { background: #10b981; }
+  .b-busy { background: #f1f5f9; color: #475569; border-color: #e2e8f0; } .b-busy i { background: #94a3b8; }
+  /* table */
+  table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.t th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  table.t td { padding: 12px; border-bottom: 1px solid var(--line); }
+  table.t tr:last-child td { border: 0; }
+  .mono { font-family: ui-monospace, monospace; font-size: 13px; }
+  /* alerts */
+  .alert { border-radius: 12px; padding: 12px 14px; font-size: 14px; display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; border: 1px solid; }
+  .alert.ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+  .alert.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+  .alert.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+  .alert.info { background: var(--brand-50); border-color: var(--brand-100); color: var(--brand-900); }
+  /* stats */
+  .stat b { display: block; font-size: 30px; letter-spacing: -0.02em; }
+  .stat span { font-size: 13px; color: var(--muted); }
+  /* nav preview */
+  .shell { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
+  .shell-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .shell-body { display: grid; grid-template-columns: 200px 1fr; min-height: 220px; }
+  .shell-side { border-right: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 4px; background: color-mix(in srgb, var(--bg) 60%, var(--surface)); }
+  .shell-side a { border-radius: 8px; padding: 8px 10px; font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; }
+  .shell-side a.on { background: var(--brand-800); color: #fff; }
+  .shell-main { padding: 16px; }
+  .skel { border-radius: 8px; background: linear-gradient(90deg, var(--line) 25%, var(--brand-50) 50%, var(--line) 75%); background-size: 200% 100%; animation: sh 1.4s infinite; }
+  @keyframes sh { to { background-position: -200% 0; } }
+  .note { border-left: 3px solid var(--accent); background: var(--accent-soft); color: var(--accent-ink); border-radius: 0 10px 10px 0; padding: 12px 14px; font-size: 14px; margin: 24px 0; }
+  footer.d { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  code.k { font-family: ui-monospace, monospace; font-size: 12.5px; background: var(--brand-50); border: 1px solid var(--brand-100); padding: 1px 6px; border-radius: 6px; }
+</style>
+</head>
+<body data-theme="teal">
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand"><span class="brand-mark">◈</span> Campus Courier — Design System</div>
+    <div class="themes">
+      <span>Theme:</span>
+      <button data-set-theme="teal" aria-pressed="true"><span class="dot" style="background:#0f4a46"></span>Teal · Amber <b>(recommended)</b></button>
+      <button data-set-theme="indigo" aria-pressed="false"><span class="dot" style="background:#35319a"></span>Indigo</button>
+      <button data-set-theme="ember" aria-pressed="false"><span class="dot" style="background:#ea580c"></span>Ember</button>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <h1>A calm, premium logistics interface</h1>
+  <p class="lede">One shared language for every screen: deep trustworthy brand color, one restrained accent, generous whitespace, rounded cards, and status colors that mean exactly one thing. Switch themes above — every component on this page updates live.</p>
+
+  <div class="note"><b>How to judge:</b> pick the theme that feels right, then tell me its name. I will apply it to the whole React app by swapping the token file — layout and components stay the same. If none feel right, tell me what to change (e.g. “greener”, “warmer background”, “rounder”).</div>
+
+  <h2>1 · Brand colors</h2>
+  <p class="sub">Primary surfaces (sidebar, buttons, headings) · one accent reserved for highlights and calls-to-action.</p>
+  <div class="grid g4" id="brandSwatches"></div>
+
+  <h2>2 · Semantic colors</h2>
+  <p class="sub">Fixed across all themes — a status must never change meaning.</p>
+  <div class="grid g4">
+    <div class="card"><h3>Pending</h3><span class="badge b-pending"><i></i>Pending</span><p class="caption">Amber — waiting</p></div>
+    <div class="card"><h3>Assigned</h3><span class="badge b-assigned"><i></i>Assigned</span><p class="caption">Blue — rider linked</p></div>
+    <div class="card"><h3>Picked up</h3><span class="badge b-picked"><i></i>Picked up</span><p class="caption">Violet — collected</p></div>
+    <div class="card"><h3>In transit</h3><span class="badge b-transit"><i></i>In transit</span><p class="caption">Sky — moving</p></div>
+    <div class="card"><h3>Delivered</h3><span class="badge b-done"><i></i>Delivered</span><p class="caption">Green — done</p></div>
+    <div class="card"><h3>Cancelled</h3><span class="badge b-cancel"><i></i>Cancelled</span><p class="caption">Red — stopped</p></div>
+    <div class="card"><h3>Parcel type</h3><span class="badge b-type">Bulk freight</span><p class="caption">Brand tint, neutral</p></div>
+    <div class="card"><h3>Availability</h3><span class="badge b-avail"><i></i>Available</span> <span class="badge b-busy"><i></i>Busy</span><p class="caption">Green / slate</p></div>
+  </div>
+
+  <h2>3 · Typography</h2>
+  <p class="sub">System stack (no webfont download, always fast). Tight tracking on headings only.</p>
+  <div class="card">
+    <div class="type-row"><small>h1 · 34px / 800</small><span style="font-size:34px;font-weight:800;letter-spacing:-.02em">Total parcels 1,284</span></div>
+    <div class="type-row"><small>h2 · 21px / 700</small><span style="font-size:21px;font-weight:700">Delivery management</span></div>
+    <div class="type-row"><small>body · 14–16px / 400</small><span style="font-size:15px">Your parcel was picked up from Hall A and is on its way to the Library desk.</span></div>
+    <div class="type-row"><small>label · 13px / 600</small><span style="font-size:13px;font-weight:600">Pickup location</span></div>
+    <div class="type-row"><small>mono · tracking IDs</small><span class="mono">CC-462B93C8</span></div>
+  </div>
+
+  <h2>4 · Buttons</h2>
+  <p class="sub">Primary = the one action per screen. Danger only for destructive confirms.</p>
+  <div class="card">
+    <div class="row">
+      <button class="btn btn-primary">Register parcel</button>
+      <button class="btn btn-secondary">View history</button>
+      <button class="btn btn-danger">Delete parcel</button>
+      <button class="btn btn-ghost">Cancel</button>
+      <button class="btn btn-primary" disabled>Working…</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn btn-primary btn-sm">Assign rider</button>
+      <button class="btn btn-secondary btn-sm">Track</button>
+    </div>
+    <p class="caption">Radius 10px · semibold 14px · visible focus ring · disabled state prevents double-submits.</p>
+  </div>
+
+  <h2>5 · Form fields</h2>
+  <p class="sub">Label above, hint below, error in red with an accessible alert role.</p>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Text + select</h3>
+      <label class="f" for="d1">Recipient name</label>
+      <input class="in" id="d1" value="Kofi Mensah" readonly />
+      <div style="height:12px"></div>
+      <label class="f" for="d2">Parcel type</label>
+      <select class="in" id="d2"><option>Document — ₦500 handling</option><option>Fragile — ₦1,500 handling</option><option>Bulk freight — ₦3,000 handling</option></select>
+      <p class="hint">Flat handling fee per type, quoted before you commit.</p>
+    </div>
+    <div class="card">
+      <h3>Error state</h3>
+      <label class="f" for="d3">Weight (kg)</label>
+      <input class="in err" id="d3" value="-2" readonly aria-invalid="true" />
+      <p class="emsg" role="alert">Weight must be greater than zero</p>
+      <div style="height:12px"></div>
+      <label class="f" for="d4">Notes (optional)</label>
+      <textarea class="in" id="d4" rows="2" placeholder="Gate code, floor, room…"></textarea>
+    </div>
+  </div>
+
+  <h2>6 · Cards &amp; stat cards</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Tracking card</h3>
+      <p class="mono" style="font-size:20px;font-weight:700">CC-462B93C8</p>
+      <p style="margin:8px 0"><span class="badge b-transit"><i></i>In transit</span> <span class="badge b-type">Fragile</span></p>
+      <p style="font-size:14px;color:var(--muted)">Hall A → Main Library · 2.5 kg · ₦1,900.00</p>
+    </div>
+    <div class="card stat"><h3>Total parcels</h3><b>1,284</b><span>+32 this week</span></div>
+  </div>
+
+  <h2>7 · Data table</h2>
+  <div class="card" style="padding:0;overflow:hidden">
+    <table class="t">
+      <thead><tr><th>Tracking ID</th><th>Route</th><th>Type</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">CC-462B93C8</td><td>Hall A → Library</td><td><span class="badge b-type">Fragile</span></td><td><span class="badge b-transit"><i></i>In transit</span></td></tr>
+        <tr><td class="mono">CC-19B87379</td><td>Gate → Faculty</td><td><span class="badge b-type">Document</span></td><td><span class="badge b-pending"><i></i>Pending</span></td></tr>
+        <tr><td class="mono">CC-82B0D7AA</td><td>Hostel C → Store</td><td><span class="badge b-type">Bulk freight</span></td><td><span class="badge b-done"><i></i>Delivered</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="caption">Uppercase header labels · zebra-free rows · horizontal scroll on mobile.</p>
+
+  <h2>8 · Alerts &amp; feedback</h2>
+  <div class="card">
+    <div class="alert ok"><span>✓</span><span><b>Parcel registered.</b> Tracking ID CC-462B93C8 — receipt sent.</span></div>
+    <div class="alert warn"><span>!</span><span><b>Rider is busy.</b> Yaw Mensah has an active delivery.</span></div>
+    <div class="alert err"><span>×</span><span><b>Cannot change status.</b> Parcel is already DELIVERED and history is immutable.</span></div>
+    <div class="alert info"><span>i</span><span>Signed in as Ama (CUSTOMER). Tokens expire after 1 hour.</span></div>
+    <div class="row"><div class="skel" style="height:44px;flex:1"></div></div>
+    <p class="caption">Skeleton shimmer reserves layout while data loads — no layout jump.</p>
+  </div>
+
+  <h2>9 · App shell</h2>
+  <p class="sub">Sidebar on desktop, top nav on mobile. Same tokens, same radius.</p>
+  <div class="shell">
+    <div class="shell-top"><b>Campus Courier</b><span style="font-size:12px;color:var(--muted)">Ama Serwaa · CUSTOMER</span></div>
+    <div class="shell-body">
+      <div class="shell-side"><a href="#" class="on">Dashboard</a><a href="#">New parcel</a><a href="#">Pricing</a><a href="#">Track</a><a href="#">History</a></div>
+      <div class="shell-main"><div class="skel" style="height:20px;width:40%;margin-bottom:12px"></div><div class="skel" style="height:64px;margin-bottom:12px"></div><div class="skel" style="height:64px"></div></div>
+    </div>
+  </div>
+
+  <h2>10 · Spacing, radius, shadow</h2>
+  <div class="grid g3">
+    <div class="card"><h3>Radius</h3><p class="mono">card 14px · input 10px · badge pill</p><p class="caption">One radius scale everywhere — no sharp boxes, no blobs.</p></div>
+    <div class="card"><h3>Shadow</h3><p class="mono">cards: none (flat) · popover: soft 16px</p><p class="caption">Cards sit flat on borders alone. A whisper of shadow remains only where things float: modals, toasts, dropdowns.</p></div>
+    <div class="card"><h3>Density</h3><p class="mono">page 24px gutters · card 22px · rows 12px</p><p class="caption">Airy but information-dense on desktop tables.</p></div>
+  </div>
+
+  <footer class="d">Reply with the theme name (<code class="k">teal</code>, <code class="k">indigo</code> or <code class="k">ember</code>) plus any tweaks — I will apply it to the React app and rebuild. Nothing here is final until you approve.</footer>
+</div>
+
+<script>
+  const THEMES = {
+    teal:   [["950","#0a2422"],["900","#0d3835"],["800","#0f4a46"],["700","#14605a"],["100","#d7e9e4"],["50","#eef6f3"],["accent","#d97706"],["bg","#faf9f6"],["surface","#ffffff"],["ink","#101828"]],
+    indigo: [["950","#14122b"],["900","#1e1b4b"],["800","#2a2770"],["700","#35319a"],["100","#dee0f8"],["50","#eef0fd"],["accent","#4f46e5"],["bg","#f8fafc"],["surface","#ffffff"],["ink","#101828"]],
+    ember:  [["950","#140f0c"],["900","#1c1917"],["800","#292524"],["700","#44403c"],["100","#e9e2da"],["50","#f6f2ec"],["accent","#ea580c"],["bg","#fafaf8"],["surface","#ffffff"],["ink","#1c1917"]]
+  };
+  const sw = document.getElementById('brandSwatches');
+  function renderSwatches(theme) {
+    sw.innerHTML = '';
+    THEMES[theme].forEach(([name, hex]) => {
+      const d = document.createElement('div');
+      d.className = 'swatch';
+      d.innerHTML = '<div class="c" style="background:' + hex + '"></div><div class="t"><b>' + name + '</b><span>' + hex + '</span></div>';
+      sw.appendChild(d);
+    });
+  }
+  renderSwatches('teal');
+  document.querySelectorAll('[data-set-theme]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.body.dataset.theme = btn.dataset.setTheme;
+      document.querySelectorAll('[data-set-theme]').forEach(b => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+      renderSwatches(btn.dataset.setTheme);
+    });
+  });
+</script>
+</body>
+</html>

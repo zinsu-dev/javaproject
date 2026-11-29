@@ -83,7 +83,7 @@ export function AppShell({
       </header>
       <div className="mx-auto flex max-w-7xl gap-6 px-4 py-6 sm:px-6">
         <aside className="hidden w-60 shrink-0 lg:block" aria-label="Sections">
-          <nav className="sticky top-20 space-y-1 rounded-card border border-slate-200 bg-white p-3 shadow-card">
+          <nav className="sticky top-20 space-y-1 rounded-card border border-slate-200 bg-white p-3">
             {nav.map((item) => (
               <NavLink
                 key={item.to}

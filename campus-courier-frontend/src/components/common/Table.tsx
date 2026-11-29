@@ -23,14 +23,14 @@ export function Table<T extends { id: string }>({
 }) {
   if (rows.length === 0) return <>{empty}</>;
   return (
-    <div className="overflow-x-auto rounded-card border border-slate-200 bg-surface shadow-card">
+    <div className="overflow-x-auto rounded-card border border-slate-200 bg-surface">
       <table className="w-full min-w-[640px] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-slate-200 bg-slate-50">
             {columns.map((column) => (
               <th
                 key={column.header}
-                className="px-4 py-3 font-medium text-slate-500"
+                className="px-4 py-3 text-xs font-medium uppercase tracking-wider text-slate-500"
               >
                 {column.header}
               </th>

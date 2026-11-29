@@ -100,7 +100,7 @@ export function LandingPage() {
             </div>
           </div>
           {/* Tracking card */}
-          <div id="track" className="rounded-card border border-slate-200 bg-white p-6 shadow-pop">
+          <div id="track" className="rounded-card border border-slate-200 bg-white p-6">
             <h2 className="flex items-center gap-2 text-base font-semibold text-navy-900">
               <Search className="h-5 w-5 text-navy-700" aria-hidden />
               Track your parcel
@@ -131,7 +131,7 @@ export function LandingPage() {
         <h2 className="text-2xl font-bold tracking-tight text-navy-950">How it works</h2>
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           {STEPS.map((step) => (
-            <div key={step.title} className="rounded-card border border-slate-200 bg-white p-6 shadow-card">
+            <div key={step.title} className="rounded-card border border-slate-200 bg-white p-6">
               <step.icon className="h-7 w-7 text-navy-700" aria-hidden />
               <h3 className="mt-3 font-semibold text-navy-950">{step.title}</h3>
               <p className="mt-1 text-sm text-slate-600">{step.detail}</p>
@@ -150,7 +150,7 @@ export function LandingPage() {
           </p>
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             {PARCEL_TYPES.map((service) => (
-              <div key={service.name} className="rounded-card border border-slate-200 bg-white p-6 shadow-card">
+              <div key={service.name} className="rounded-card border border-slate-200 bg-white p-6">
                 <div className="flex items-baseline justify-between">
                   <h3 className="font-semibold text-navy-950">{service.name}</h3>
                   <p className="text-lg font-bold text-navy-800">{service.fee}</p>

@@ -30,7 +30,7 @@ export function SkeletonRows({ rows = 4 }: { rows?: number }) {
 
 export function SkeletonCard() {
   return (
-    <div className="rounded-card border border-slate-200 bg-surface p-5 shadow-card" aria-hidden>
+    <div className="rounded-card border border-slate-200 bg-surface p-5" aria-hidden>
       <div className="h-5 w-1/3 animate-pulse rounded bg-slate-200" />
       <div className="mt-3 h-8 w-1/2 animate-pulse rounded bg-slate-200" />
     </div>

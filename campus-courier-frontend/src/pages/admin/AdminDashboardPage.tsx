@@ -157,7 +157,7 @@ export function AdminDashboardPage() {
                       {typeBreakdown.map((entry, index) => (
                         <Cell
                           key={entry.name}
-                          fill={['#1b2a4a', '#2563eb', '#38bdf8'][index % 3]}
+                          fill={['#0f4a46', '#d97706', '#579e8e'][index % 3]}
                         />
                       ))}
                     </Pie>

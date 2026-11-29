@@ -11,7 +11,7 @@ export function Card({
   return (
     <section
       className={cn(
-        'rounded-card border border-slate-200 bg-surface p-5 shadow-card sm:p-6',
+        'rounded-card border border-slate-200 bg-surface p-5 sm:p-6',
         className,
       )}
     >
