@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import {
   Bike,
   CalendarClock,
@@ -56,7 +56,6 @@ function RoleHome() {
 }
 
 export default function App() {
-  const navigate = useNavigate();
   return (
     <>
       <Routes>
@@ -70,18 +69,13 @@ export default function App() {
           <Route
             element={
               <AppShell
-                title="Customer dashboard"
+                title="Customer"
                 eyebrow="Customer"
-                search={{
-                  placeholder: 'Track by code — e.g. CC-XXXXXXXX',
-                  onSearch: (code) =>
-                    navigate(paths.customer.track + `?code=${encodeURIComponent(code)}`),
-                }}
                 nav={[
                   { to: paths.customer.root, label: 'Dashboard', icon: Home },
+                  { to: paths.customer.track, label: 'Track', icon: Radar },
                   { to: paths.customer.create, label: 'New parcel', icon: Plus },
                   { to: paths.customer.pricing, label: 'Pricing', icon: Calculator },
-                  { to: paths.customer.track, label: 'Track', icon: Radar },
                   { to: paths.customer.history, label: 'History', icon: CalendarClock },
                 ]}
               />
@@ -101,7 +95,7 @@ export default function App() {
           <Route
             element={
               <AppShell
-                title="Operations overview"
+                title="Admin console"
                 eyebrow="Admin"
                 nav={[
                   { to: paths.admin.root, label: 'Dashboard', icon: LayoutDashboard },
@@ -127,7 +121,7 @@ export default function App() {
           <Route
             element={
               <AppShell
-                title="Rider workspace"
+                title="Rider"
                 eyebrow="Rider"
                 nav={[
                   { to: paths.rider.root, label: 'Dashboard', icon: Home },

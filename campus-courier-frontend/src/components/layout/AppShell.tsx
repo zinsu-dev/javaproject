@@ -1,7 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LogOut, Package, Search } from 'lucide-react';
+import { LogOut, Package } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { paths } from '../../routes/paths';
 import { cn } from '../../utils/cn';
@@ -13,25 +12,21 @@ export interface NavItem {
 }
 
 /**
- * Full-height app shell: fixed dark sidebar on desktop, slim top bar
- * with contextual search on mobile. The sidebar owns navigation so
- * pages can focus on content, not chrome.
+ * Full-height app shell: fixed dark sidebar on desktop, slim top bar on
+ * mobile. The top bar names the current section once; pages own their
+ * own headings below it — no duplicated titles.
  */
 export function AppShell({
   title,
   eyebrow,
   nav,
-  search,
 }: {
   title: string;
   eyebrow: string;
   nav: NavItem[];
-  /** Optional top-bar search (label + submit handler). Shown on desktop. */
-  search?: { placeholder: string; onSearch: (value: string) => void };
 }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const [query, setQuery] = useState('');
 
   const initials = (user?.fullName ?? '?')
     .split(' ')
@@ -119,37 +114,7 @@ export function AppShell({
             </span>
             <div className="min-w-0 flex-1 leading-tight">
               <p className="truncate text-[15px] font-bold text-navy-950">{title}</p>
-              <p className="hidden text-xs text-slate-500 sm:block">
-                {eyebrow} workspace
-              </p>
             </div>
-            {search ? (
-              <form
-                className="hidden min-w-0 flex-1 max-w-sm items-center md:flex"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (query.trim()) search.onSearch(query.trim());
-                }}
-                role="search"
-              >
-                <label htmlFor="shell-search" className="sr-only">
-                  {search.placeholder}
-                </label>
-                <div className="relative w-full">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                    aria-hidden
-                  />
-                  <input
-                    id="shell-search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder={search.placeholder}
-                    className="w-full rounded-input border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-navy-700 focus:bg-white focus:outline-none"
-                  />
-                </div>
-              </form>
-            ) : null}
             <button
               type="button"
               onClick={handleLogout}

@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Calculator, Clock, Package, PackageCheck, Plus, Radar, Truck } from 'lucide-react';
+import { ArrowRight, Calculator, Clock, Package, PackageCheck, Plus, Radar, Search, Truck } from 'lucide-react';
+import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useParcels } from '../../hooks/useParcels';
 import { usePricingRates } from '../../hooks/usePricing';
@@ -16,6 +17,7 @@ export function CustomerDashboardPage() {
   const navigate = useNavigate();
   const parcels = useParcels();
   const rates = usePricingRates();
+  const [trackingCode, setTrackingCode] = useState('');
 
   const list = parcels.data ?? [];
   const pending = list.filter((p) => p.status === 'PENDING');
@@ -46,7 +48,40 @@ export function CustomerDashboardPage() {
           Register in under a minute, track every handover, and always know
           the exact price before you commit.
         </p>
-        <div className="mt-5 flex flex-wrap gap-2">
+        <form
+          className="mt-5 flex max-w-md gap-2"
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const code = trackingCode.trim().toUpperCase();
+            if (code) navigate(`${paths.customer.track}?code=${encodeURIComponent(code)}`);
+          }}
+        >
+          <label htmlFor="dashboard-tracking" className="sr-only">
+            Track by code
+          </label>
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden
+            />
+            <input
+              id="dashboard-tracking"
+              value={trackingCode}
+              onChange={(event) => setTrackingCode(event.target.value)}
+              placeholder="Track by code — e.g. CC-XXXXXXXX"
+              className="w-full rounded-input border-0 bg-white py-2.5 pl-9 pr-3 font-mono text-sm text-navy-950 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-accent-500"
+            />
+          </div>
+          <Button
+            type="submit"
+            variant="secondary"
+            className="border-0 bg-white text-navy-900 hover:bg-navy-50"
+          >
+            Track
+          </Button>
+        </form>
+        <div className="mt-4 flex flex-wrap gap-2">
           <Button
             variant="secondary"
             className="border-0"
@@ -57,9 +92,9 @@ export function CustomerDashboardPage() {
           <Button
             variant="ghost"
             className="text-white hover:bg-white/10 hover:text-white"
-            onClick={() => navigate(paths.customer.track)}
+            onClick={() => navigate(paths.customer.pricing)}
           >
-            <Radar className="h-4 w-4" aria-hidden /> Track a parcel
+            <Calculator className="h-4 w-4" aria-hidden /> Get a price
             <ArrowRight className="h-4 w-4" aria-hidden />
           </Button>
         </div>
