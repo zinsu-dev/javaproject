@@ -34,8 +34,24 @@ npm run dev            # http://localhost:5173
 - Login stores the JWT in `sessionStorage` (tab-scoped). Tokens live 1h;
   on 401 the app logs out and returns to `/login`.
 
-## Scripts
+## Deploying the frontend (Render example)
 
+Render auto-detects only one service per repo — declare the frontend
+explicitly (or use the repo-root `render.yaml` Blueprint, which sets up
+backend + database + frontend together):
+
+- **New → Static Site**, Root Directory: `campus-courier-frontend`
+- **Build Command:** `npm ci && npm run build`
+- **Publish Directory:** `dist`
+- **Environment variable:** `VITE_API_BASE_URL=https://<your-api>.onrender.com/api`
+  (must be the *public* backend URL — a backend on `localhost` is not
+  reachable from a hosted frontend; redeploy after changing it, since
+  Vite inlines env vars at build time).
+
+If you see an amber "Backend not configured" screen instead of the app,
+the build ran without `VITE_API_BASE_URL` — set it and redeploy.
+
+## Scripts
 | Command | What |
 |---|---|
 | `npm run dev` | Local dev server with hot reload |

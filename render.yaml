@@ -1,0 +1,65 @@
+# Render Blueprint — deploys the WHOLE system from this repo in one click:
+# PostgreSQL + Spring Boot API (Docker) + React frontend (static).
+#
+# Why this file exists: connecting the repo to Render auto-detects only
+# ONE service (usually the frontend) and silently ignores the Java
+# backend — Render has no native Java runtime, so the API must be an
+# explicit Docker service. This file declares everything up front.
+#
+# HOW TO USE:
+#   1. Push this repo to GitHub.
+#   2. Render Dashboard → New → Blueprint → select the repo.
+#      Render reads THIS file and proposes all 3 resources below.
+#   3. Fill the prompted secrets (marked "sync: false").
+#   4. For DB_URL: open the created database → "Connect" → copy the
+#      External Database URL, then convert it once:
+#        postgres://USER:PASS@HOST:5432/DB   →   jdbc:postgresql://USER:PASS@HOST:5432/DB?sslmode=require
+#      (Spring needs the jdbc: scheme; external connections need sslmode.)
+#   5. After the API deploys, copy its public URL
+#      (https://campus-courier-api.onrender.com) and set the frontend's
+#      VITE_API_BASE_URL to https://campus-courier-api.onrender.com/api,
+#      then redeploy the frontend once.
+#   6. Set the backend CORS_ALLOWED_ORIGINS to the frontend's public URL
+#      (https://campus-courier-frontend.onrender.com) and redeploy the API.
+
+services:
+  # ---------- Spring Boot API (Docker: Render has no native Java runtime) ----------
+  - type: web
+    name: campus-courier-api
+    env: docker
+    rootDir: .
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    plan: starter
+    envVars:
+      - key: DB_URL
+        sync: false # JDBC URL, see step 4 above
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true # random per deploy; note: rotating it logs everyone out
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false # e.g. https://campus-courier-frontend.onrender.com
+      - key: ADMIN_EMAIL
+        sync: false # optional: one-time first-admin bootstrap
+      - key: ADMIN_PASSWORD
+        sync: false
+
+  # ---------- React frontend (static site) ----------
+  - type: web
+    name: campus-courier-frontend
+    env: static
+    rootDir: campus-courier-frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    plan: free
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://campus-courier-api.onrender.com/api # adjust if you renamed the API service
+
+databases:
+  - name: campus-courier-db
+    plan: starter # pick per current Render pricing; needs a paid tier for persistence
+    postgresMajorVersion: "16"

@@ -283,9 +283,35 @@ service logic with Mockito (`ParcelServiceTest`), HTTP layer with
 MockMvc (`ParcelControllerTest`), Spring context
 (`CampusCourierApplicationTests`).
 
+## Deploying to Render (monorepo: backend + DB + frontend)
+
+Render auto-detects only ONE service per repo, and it has **no native
+Java runtime** — so the backend must be an explicit Docker service.
+`render.yaml` at the repo root declares all three resources; `Dockerfile`
+builds the API (`server.port` follows Render's `$PORT`, `/actuator/health`
+is the health check).
+
+```bash
+# Easiest: Dashboard → New → Blueprint → select this repo, then fill the
+# prompted secrets (DB_URL as a jdbc: URL — see render.yaml comments).
+```
+
+Manual alternative (no Blueprint):
+1. **PostgreSQL**: New → PostgreSQL. Copy the External Database URL,
+   convert `postgres://…` → `jdbc:postgresql://…?sslmode=require`.
+2. **Backend**: New → Web Service → *Docker* runtime, Root Directory `.`.
+   Set `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (generate),
+   `CORS_ALLOWED_ORIGINS=https://<frontend>.onrender.com`.
+3. **Frontend**: New → Static Site, Root Directory
+   `campus-courier-frontend`, Build `npm ci && npm run build`,
+   Publish `dist`, with `VITE_API_BASE_URL=https://<api>.onrender.com/api`.
+4. After the API URL is known, update the frontend env var and redeploy
+   the frontend once (Vite bakes env vars in at build time).
+
 ## React integration
 
-All endpoints return JSON. CORS already allows
-`http://localhost:3000` (CRA) and `http://localhost:5173` (Vite).
+All endpoints return JSON. CORS allows `http://localhost:3000` (CRA)
+and `http://localhost:5173` (Vite) by default; override with the
+`CORS_ALLOWED_ORIGINS` env var in production (comma-separated, no `*`).
 Errors always look like
 `{"timestamp":"...","status":404,"error":"Not Found","message":"...","path":"/api/..."}`.

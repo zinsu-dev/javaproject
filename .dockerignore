@@ -1,0 +1,6 @@
+# Keep the Docker build context small (frontend deploys separately).
+target/
+.git/
+campus-courier-frontend/
+node_modules/
+.env
