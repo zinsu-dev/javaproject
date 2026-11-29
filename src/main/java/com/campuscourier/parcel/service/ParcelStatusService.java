@@ -12,16 +12,20 @@ import com.campuscourier.parcel.model.Parcel;
 import com.campuscourier.parcel.model.ParcelStatusHistory;
 import com.campuscourier.parcel.repository.ParcelRepository;
 import com.campuscourier.parcel.repository.ParcelStatusHistoryRepository;
+import com.campuscourier.user.model.User;
+import com.campuscourier.user.model.UserRole;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The ONLY place (besides creation and assignment) that changes parcel
  * status. Centralizing transitions here guarantees every change is
- * validated, recorded in history, and reflected in rider availability —
- * callers cannot bypass the rules.
+ * validated, recorded in history, reflected in rider availability —
+ * AND authorized: callers pass the requesting user, and customers can
+ * never move a status (controller roles + the guard below agree).
  *
  * Lifecycle enforced:
  *   PENDING → ASSIGNED (assignment flow only, never here)
@@ -52,10 +56,13 @@ public class ParcelStatusService {
      * either everything is written or nothing is.
      */
     @Transactional
-    public ParcelResponse changeStatus(UUID parcelId, UpdateParcelStatusRequest request) {
-        Parcel parcel = parcelRepository.findById(parcelId)
-                .orElseThrow(() -> new ParcelNotFoundException(
-                        "Parcel not found with id: " + parcelId));
+    public ParcelResponse changeStatus(UUID parcelId, UpdateParcelStatusRequest request, User user) {
+        if (user == null || user.getRole() == UserRole.CUSTOMER) {
+            // Customers track their parcels but never move them; riders
+            // move only parcels assigned to them (checked below).
+            throw new AccessDeniedException("Only staff may change parcel status.");
+        }
+        Parcel parcel = parcelService.findAccessibleParcel(parcelId, user);
 
         DeliveryStatus from = parcel.getStatus();
         DeliveryStatus to = request.getStatus();
@@ -77,13 +84,11 @@ public class ParcelStatusService {
         return ParcelResponse.from(parcel);
     }
 
-    /** Full chronological trail of one parcel (404 if unknown). */
+    /** Full chronological trail of one parcel the requester may see. */
     @Transactional(readOnly = true)
-    public List<StatusHistoryResponse> getHistory(UUID parcelId) {
-        if (!parcelRepository.existsById(parcelId)) {
-            throw new ParcelNotFoundException("Parcel not found with id: " + parcelId);
-        }
-        return historyRepository.findByParcelIdOrderByChangedAtAscIdAsc(parcelId)
+    public List<StatusHistoryResponse> getHistory(UUID parcelId, User user) {
+        Parcel parcel = parcelService.findAccessibleParcel(parcelId, user);
+        return historyRepository.findByParcelIdOrderByChangedAtAscIdAsc(parcel.getId())
                 .stream()
                 .map(StatusHistoryResponse::from)
                 .toList();
@@ -92,12 +97,11 @@ public class ParcelStatusService {
     /**
      * Tracking view: parcel + rider (if assigned) + full history.
      * Read inside one transaction so the lazy rider proxy resolves.
+     * Customers see only their OWN parcels; riders only theirs.
      */
     @Transactional(readOnly = true)
-    public TrackingResponse trackByTrackingId(String trackingId) {
-        Parcel parcel = parcelRepository.findByTrackingId(trackingId)
-                .orElseThrow(() -> new ParcelNotFoundException(
-                        "Parcel not found with tracking ID: " + trackingId));
+    public TrackingResponse trackByTrackingId(String trackingId, User user) {
+        Parcel parcel = parcelService.findAccessibleByTrackingId(trackingId, user);
         List<ParcelStatusHistory> history =
                 historyRepository.findByParcelIdOrderByChangedAtAscIdAsc(parcel.getId());
         return TrackingResponse.from(parcel, history);

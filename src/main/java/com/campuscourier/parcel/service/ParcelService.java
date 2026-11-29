@@ -17,6 +17,8 @@ import com.campuscourier.parcel.repository.ParcelStatusHistoryRepository;
 import com.campuscourier.rider.model.DispatchRider;
 import com.campuscourier.rider.repository.DispatchRiderRepository;
 import com.campuscourier.rider.service.RiderService;
+import com.campuscourier.user.model.User;
+import com.campuscourier.user.model.UserRole;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,12 @@ import org.springframework.transaction.annotation.Transactional;
  * TRANSACTIONS: @Transactional on write methods means "all database
  * changes in this method succeed or roll back together". Read methods
  * are marked readOnly so Hibernate skips dirty-checking overhead.
+ *
+ * OWNERSHIP: parcels belong to the customer who registered them.
+ * Single-parcel reads go through findAccessibleParcel(), which grants
+ * access to ADMINs, the owning customer, and the assigned rider — and
+ * answers 404 to everyone else (so outsiders cannot even learn whether
+ * a parcel exists).
  */
 @Service
 public class ParcelService {
@@ -51,12 +59,13 @@ public class ParcelService {
     }
 
     /**
-     * Registers a parcel: builds the right subclass, persists it, and
-     * returns the response. trackingId and PENDING status are assigned
-     * inside the entity constructor — never accepted from the client.
+     * Registers a parcel for an owner: builds the right subclass, links
+     * the owner, persists, and returns the response. trackingId and
+     * PENDING status are assigned inside the entity constructor — never
+     * accepted from the client.
      */
     @Transactional
-    public ParcelResponse create(CreateParcelRequest request) {
+    public ParcelResponse create(CreateParcelRequest request, User owner) {
         Parcel parcel = parcelFactory.create(
                 request.getParcelType(),
                 request.getSenderName(),
@@ -64,6 +73,7 @@ public class ParcelService {
                 request.getPickupLocation(),
                 request.getDestination(),
                 request.getWeight());
+        parcel.setOwner(owner);
 
         // Tracking ids are random 8-hex strings; a collision is
         // practically impossible, but fail loudly (409) instead of
@@ -89,22 +99,24 @@ public class ParcelService {
                 .toList();
     }
 
+    /** Parcels owned by one customer (CUSTOMER list view). */
     @Transactional(readOnly = true)
-    public ParcelResponse findById(UUID id) {
-        return ParcelResponse.from(findEntityById(id));
+    public List<ParcelResponse> findByOwner(User owner) {
+        return parcelRepository.findByOwnerId(owner.getId())
+                .stream()
+                .map(ParcelResponse::from)
+                .toList();
     }
 
     @Transactional(readOnly = true)
-    public ParcelResponse findByTrackingId(String trackingId) {
-        Parcel parcel = parcelRepository.findByTrackingId(trackingId)
-                .orElseThrow(() -> new ParcelNotFoundException(
-                        "Parcel not found with tracking ID: " + trackingId));
-        return ParcelResponse.from(parcel);
+    public ParcelResponse findById(UUID id, User requester) {
+        return ParcelResponse.from(findAccessibleParcel(id, requester));
     }
 
     /**
-     * Updates the sender-editable delivery details. Status, rider and
-     * fees are intentionally not updatable here (later phases own them).
+     * Updates the sender-editable delivery details. ADMIN-only endpoint.
+     * Status, rider and fees are intentionally not updatable here
+     * (later flows own them).
      * No explicit save() call: the entity is managed inside this
      * transaction, so Hibernate flushes the changes automatically.
      */
@@ -136,6 +148,7 @@ public class ParcelService {
 
     /**
      * Assigns an available rider to a PENDING parcel.
+     * ADMIN-only endpoint (see controller).
      *
      * One @Transactional unit: parcel status → ASSIGNED, rider linked,
      * rider → unavailable. If ANY check fails, nothing is written —
@@ -186,8 +199,9 @@ public class ParcelService {
      * available only when NO active parcel references them.
      *
      * No REST endpoint calls this directly (clients must never flip
-     * availability by hand). The delivery-status flow of a later phase
-     * will call it whenever a parcel reaches DELIVERED or CANCELLED.
+     * availability by hand). The delivery-status flow calls it whenever
+     * a parcel reaches DELIVERED or CANCELLED — and parcel deletion does
+     * too, so freed riders never stay stuck.
      */
     @Transactional
     public void refreshRiderAvailability(UUID riderId) {
@@ -198,6 +212,51 @@ public class ParcelService {
                 riderId, RiderService.ACTIVE_STATUSES);
         rider.setAvailable(!hasActive);
         riderRepository.save(rider);
+    }
+
+    /**
+     * Loads a parcel after proving the requester may see it: ADMINs see
+     * everything, customers see their OWN parcels, riders see parcels
+     * assigned to them. Everyone else gets 404 — indistinguishable from
+     * "does not exist", so IDs cannot be probed.
+     */
+    @Transactional(readOnly = true)
+    public Parcel findAccessibleParcel(UUID id, User requester) {
+        Parcel parcel = findEntityById(id);
+        checkAccess(parcel, requester);
+        return parcel;
+    }
+
+    /** Same rule as above, looked up by tracking code. */
+    @Transactional(readOnly = true)
+    public Parcel findAccessibleByTrackingId(String trackingId, User requester) {
+        Parcel parcel = parcelRepository.findByTrackingId(trackingId)
+                .orElseThrow(() -> new ParcelNotFoundException(
+                        "Parcel not found with tracking ID: " + trackingId));
+        checkAccess(parcel, requester);
+        return parcel;
+    }
+
+    private void checkAccess(Parcel parcel, User requester) {
+        if (requester == null) {
+            throw new ParcelNotFoundException("Parcel not found.");
+        }
+        if (requester.getRole() == UserRole.ADMIN) {
+            return;
+        }
+        // Email is the stable unique identity (ids may be unsaved in
+        // tests, emails never are).
+        if (parcel.getOwner() != null
+                && parcel.getOwner().getEmail().equalsIgnoreCase(requester.getEmail())) {
+            return;
+        }
+        if (parcel.getRider() != null
+                && parcel.getRider().getUser() != null
+                && parcel.getRider().getUser().getEmail()
+                        .equalsIgnoreCase(requester.getEmail())) {
+            return;
+        }
+        throw new ParcelNotFoundException("Parcel not found.");
     }
 
     private Parcel findEntityById(UUID id) {

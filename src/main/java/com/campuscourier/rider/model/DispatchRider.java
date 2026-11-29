@@ -1,10 +1,14 @@
 package com.campuscourier.rider.model;
 
+import com.campuscourier.user.model.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import java.util.Objects;
 import java.util.UUID;
@@ -37,6 +41,16 @@ public class DispatchRider {
 
     @Column(name = "available", nullable = false)
     private Boolean available;
+
+    /**
+     * The login account that operates this rider profile (RIDER role).
+     * NULLABLE: profiles created before logins existed, or managed
+     * purely by admins, have no linked login. UNIQUE: one login per
+     * profile, so "my profile" is unambiguous.
+     */
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", unique = true)
+    private User user;
 
     /** For Hibernate only. Do not use in application code. */
     protected DispatchRider() {
@@ -95,6 +109,14 @@ public class DispatchRider {
 
     public void setAvailable(Boolean available) {
         this.available = Objects.requireNonNull(available, "available must not be null");
+    }
+
+    public User getUser() {
+        return user;
+    }
+
+    public void setUser(User user) {
+        this.user = user;
     }
 
     @Override

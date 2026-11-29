@@ -20,28 +20,30 @@ import com.campuscourier.parcel.model.DocumentParcel;
 import com.campuscourier.rider.dto.RiderResponse;
 import com.campuscourier.rider.model.DispatchRider;
 import com.campuscourier.rider.service.RiderService;
+import com.campuscourier.support.ControllerSliceBase;
+import com.campuscourier.support.TestUsers;
+import com.campuscourier.user.model.User;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * HTTP tests for RiderController WITHOUT a database or server.
- * @WebMvcTest starts only the web layer; RiderService is a Mockito fake.
+ * Security filters stay ON: management is ADMIN-only, /me is the
+ * rider's own view; other roles and anonymous callers are refused.
  */
 @WebMvcTest(RiderController.class)
-class RiderControllerTest {
-
-    @Autowired
-    private MockMvc mockMvc;
+class RiderControllerTest extends ControllerSliceBase {
 
     @MockitoBean
     private RiderService riderService;
+
+    private static final User ADMIN = TestUsers.admin();
 
     private static RiderResponse yawResponse() {
         return RiderResponse.from(new DispatchRider("Yaw Mensah", "0244123456"));
@@ -56,8 +58,14 @@ class RiderControllerTest {
                 """;
     }
 
+    private void asAdmin() {
+        when(authService.requireUser()).thenReturn(ADMIN);
+        when(authService.isAdmin(any())).thenReturn(true);
+    }
+
     @Test
-    void postValidRiderReturns201WithLocationAndBody() throws Exception {
+    @WithMockUser(roles = "ADMIN")
+    void adminCanRegisterRider() throws Exception {
         RiderResponse response = yawResponse();
         when(riderService.register(any())).thenReturn(response);
 
@@ -74,6 +82,25 @@ class RiderControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
+    void customerCannotRegisterRider() throws Exception {
+        mockMvc.perform(post("/api/riders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validRegisterJson()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void unauthenticatedRegisterIsRejected() throws Exception {
+        mockMvc.perform(post("/api/riders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validRegisterJson()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
     void postBlankNameReturns400WithErrorShape() throws Exception {
         String invalid = """
                 {
@@ -88,20 +115,34 @@ class RiderControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.path").value("/api/riders"));
+                .andExpect(jsonPath("$.message").exists())
+                .andExpect(jsonPath("$.path").value("/api/riders"))
+                .andExpect(jsonPath("$.timestamp").exists());
     }
 
     @Test
-    void getAllRidersReturns200WithList() throws Exception {
+    @WithMockUser(roles = "ADMIN")
+    void adminListsAllRiders() throws Exception {
+        asAdmin();
         when(riderService.findAll()).thenReturn(List.of(yawResponse()));
 
         mockMvc.perform(get("/api/riders"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$[0].fullName").value("Yaw Mensah"));
+
+        verify(riderService).findAll();
     }
 
     @Test
+    @WithMockUser(roles = "RIDER")
+    void riderCannotListAllRiders() throws Exception {
+        mockMvc.perform(get("/api/riders"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
     void getAvailableRidersReturns200() throws Exception {
         when(riderService.findAvailable()).thenReturn(List.of(yawResponse()));
 
@@ -113,10 +154,44 @@ class RiderControllerTest {
     }
 
     @Test
+    @WithMockUser(username = "rider@test.local", roles = "RIDER")
+    void riderViewsOwnProfile() throws Exception {
+        User rider = TestUsers.riderUser();
+        when(authService.requireUser()).thenReturn(rider);
+        when(riderService.findMyProfile(rider)).thenReturn(yawResponse());
+
+        mockMvc.perform(get("/api/riders/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Yaw Mensah"));
+    }
+
+    @Test
+    @WithMockUser(username = "rider@test.local", roles = "RIDER")
+    void riderViewsOwnParcels() throws Exception {
+        User rider = TestUsers.riderUser();
+        when(authService.requireUser()).thenReturn(rider);
+        ParcelResponse parcel = ParcelResponse.from(
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1")));
+        when(riderService.findMyParcels(rider)).thenReturn(List.of(parcel));
+
+        mockMvc.perform(get("/api/riders/me/parcels"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[0].trackingId").value(parcel.getTrackingId()));
+    }
+
+    @Test
+    @WithMockUser(roles = "CUSTOMER")
+    void customerCannotViewRiderProfile() throws Exception {
+        mockMvc.perform(get("/api/riders/me"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
     void getByIdReturns200() throws Exception {
-        RiderResponse response = yawResponse();
         UUID id = UUID.randomUUID();
-        when(riderService.findById(id)).thenReturn(response);
+        when(riderService.findById(id)).thenReturn(yawResponse());
 
         mockMvc.perform(get("/api/riders/{id}", id))
                 .andExpect(status().isOk())
@@ -124,6 +199,7 @@ class RiderControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void getByUnknownIdReturns404() throws Exception {
         UUID id = UUID.randomUUID();
         when(riderService.findById(id))
@@ -132,14 +208,15 @@ class RiderControllerTest {
         mockMvc.perform(get("/api/riders/{id}", id))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"));
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.path").value("/api/riders/" + id));
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void putValidUpdateReturns200() throws Exception {
-        RiderResponse response = yawResponse();
         UUID id = UUID.randomUUID();
-        when(riderService.update(eq(id), any())).thenReturn(response);
+        when(riderService.update(eq(id), any())).thenReturn(yawResponse());
 
         String updateJson = """
                 {
@@ -156,7 +233,27 @@ class RiderControllerTest {
     }
 
     @Test
-    void deleteRiderWithoutParcelsReturns204() throws Exception {
+    @WithMockUser(roles = "ADMIN")
+    void putInvalidPhoneReturns400() throws Exception {
+        UUID id = UUID.randomUUID();
+
+        String updateJson = """
+                {
+                  "fullName": "Yaw Mensah",
+                  "phoneNumber": ""
+                }
+                """;
+
+        mockMvc.perform(put("/api/riders/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void deleteExistingReturns204() throws Exception {
         UUID id = UUID.randomUUID();
 
         mockMvc.perform(delete("/api/riders/{id}", id))
@@ -166,6 +263,26 @@ class RiderControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "RIDER")
+    void riderCannotDeleteRider() throws Exception {
+        mockMvc.perform(delete("/api/riders/{id}", UUID.randomUUID()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void deleteUnknownRiderReturns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new RiderNotFoundException("Rider not found with id: " + id))
+                .when(riderService).delete(id);
+
+        mockMvc.perform(delete("/api/riders/{id}", id))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
     void deleteRiderWithActiveParcelsReturns409() throws Exception {
         UUID id = UUID.randomUUID();
         doThrow(new RiderHasActiveParcelsException(
@@ -179,6 +296,7 @@ class RiderControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void getRiderParcelsReturns200WithList() throws Exception {
         UUID riderId = UUID.randomUUID();
         ParcelResponse parcel = ParcelResponse.from(
@@ -190,5 +308,4 @@ class RiderControllerTest {
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$[0].trackingId").value(parcel.getTrackingId()));
     }
-
 }

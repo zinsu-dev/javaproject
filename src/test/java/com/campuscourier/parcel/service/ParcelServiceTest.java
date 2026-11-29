@@ -29,6 +29,7 @@ import com.campuscourier.parcel.repository.ParcelRepository;
 import com.campuscourier.parcel.repository.ParcelStatusHistoryRepository;
 import com.campuscourier.rider.model.DispatchRider;
 import com.campuscourier.rider.repository.DispatchRiderRepository;
+import com.campuscourier.support.TestUsers;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -95,14 +96,17 @@ class ParcelServiceTest {
         when(parcelRepository.save(any(DocumentParcel.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        ParcelResponse response = parcelService.create(createRequest(ParcelType.DOCUMENT));
+        ParcelResponse response = parcelService.create(createRequest(ParcelType.DOCUMENT), TestUsers.customer());
 
         assertEquals(ParcelType.DOCUMENT, response.getParcelType());
         assertEquals(DeliveryStatus.PENDING, response.getStatus());
         assertTrue(new BigDecimal("500").compareTo(response.getHandlingFee()) == 0);
         assertTrue(new BigDecimal("500").compareTo(response.getTotalFee()) == 0);
         assertTrue(response.getTrackingId().startsWith("CC-"));
-        verify(parcelRepository).save(any(DocumentParcel.class));
+        ArgumentCaptor<DocumentParcel> saved =
+                ArgumentCaptor.forClass(DocumentParcel.class);
+        verify(parcelRepository).save(saved.capture());
+        assertEquals("customer@test.local", saved.getValue().getOwner().getEmail());
 
         // Same transaction also writes the initial PENDING trail entry.
         ArgumentCaptor<ParcelStatusHistory> history =
@@ -117,7 +121,7 @@ class ParcelServiceTest {
         when(parcelRepository.save(any(FragileParcel.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        ParcelResponse response = parcelService.create(createRequest(ParcelType.FRAGILE));
+        ParcelResponse response = parcelService.create(createRequest(ParcelType.FRAGILE), TestUsers.customer());
 
         assertEquals(ParcelType.FRAGILE, response.getParcelType());
         assertTrue(new BigDecimal("1500").compareTo(response.getHandlingFee()) == 0);
@@ -129,7 +133,7 @@ class ParcelServiceTest {
         when(parcelRepository.save(any(BulkFreight.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        ParcelResponse response = parcelService.create(createRequest(ParcelType.BULK));
+        ParcelResponse response = parcelService.create(createRequest(ParcelType.BULK), TestUsers.customer());
 
         assertEquals(ParcelType.BULK, response.getParcelType());
         assertTrue(new BigDecimal("3000").compareTo(response.getHandlingFee()) == 0);
@@ -140,7 +144,7 @@ class ParcelServiceTest {
         when(parcelRepository.existsByTrackingId(any())).thenReturn(true);
 
         assertThrows(DuplicateTrackingIdException.class,
-                () -> parcelService.create(createRequest(ParcelType.DOCUMENT)));
+                () -> parcelService.create(createRequest(ParcelType.DOCUMENT), TestUsers.customer()));
         verify(parcelRepository, never()).save(any());
     }
 
@@ -158,13 +162,14 @@ class ParcelServiceTest {
     }
 
     @Test
-    void findByIdReturnsParcel() {
+    void findByIdReturnsOwnParcel() {
         UUID id = UUID.randomUUID();
-        when(parcelRepository.findById(id))
-                .thenReturn(Optional.of(
-                        new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"))));
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        parcel.setOwner(TestUsers.customer());
+        when(parcelRepository.findById(id)).thenReturn(Optional.of(parcel));
 
-        ParcelResponse response = parcelService.findById(id);
+        ParcelResponse response = parcelService.findById(id, TestUsers.customer());
 
         assertEquals(ParcelType.DOCUMENT, response.getParcelType());
     }
@@ -174,26 +179,50 @@ class ParcelServiceTest {
         UUID id = UUID.randomUUID();
         when(parcelRepository.findById(id)).thenReturn(Optional.empty());
 
-        assertThrows(ParcelNotFoundException.class, () -> parcelService.findById(id));
+        assertThrows(ParcelNotFoundException.class, () -> parcelService.findById(id, TestUsers.customer()));
     }
 
     @Test
-    void findByTrackingIdReturnsParcel() {
-        DocumentParcel parcel = new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
-        when(parcelRepository.findByTrackingId("CC-ABC123"))
-                .thenReturn(Optional.of(parcel));
+    void adminCanViewAnotherCustomersParcel() {
+        UUID id = UUID.randomUUID();
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        parcel.setOwner(TestUsers.customer());
+        when(parcelRepository.findById(id)).thenReturn(Optional.of(parcel));
 
-        ParcelResponse response = parcelService.findByTrackingId("CC-ABC123");
+        ParcelResponse response = parcelService.findById(id, TestUsers.admin());
 
-        assertEquals(parcel.getTrackingId(), response.getTrackingId());
+        assertEquals(ParcelType.DOCUMENT, response.getParcelType());
     }
 
     @Test
-    void findByTrackingIdThrows404WhenMissing() {
-        when(parcelRepository.findByTrackingId("CC-NOPE")).thenReturn(Optional.empty());
+    void customerCannotViewAnotherCustomersParcel() {
+        // Same lookup, different customer → 404 (not 403): the response
+        // must not reveal whether the parcel exists.
+        UUID id = UUID.randomUUID();
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        parcel.setOwner(TestUsers.customer());
+        when(parcelRepository.findById(id)).thenReturn(Optional.of(parcel));
 
         assertThrows(ParcelNotFoundException.class,
-                () -> parcelService.findByTrackingId("CC-NOPE"));
+                () -> parcelService.findById(id, TestUsers.otherCustomer()));
+    }
+
+    @Test
+    void assignedRiderCanViewParcel() {
+        UUID id = UUID.randomUUID();
+        DocumentParcel parcel =
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
+        parcel.setOwner(TestUsers.customer());
+        DispatchRider rider = new DispatchRider("Yaw Mensah", "0244123456");
+        rider.setUser(TestUsers.riderUser());
+        parcel.setRider(rider);
+        when(parcelRepository.findById(id)).thenReturn(Optional.of(parcel));
+
+        ParcelResponse response = parcelService.findById(id, TestUsers.riderUser());
+
+        assertEquals(ParcelType.DOCUMENT, response.getParcelType());
     }
 
     @Test

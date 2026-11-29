@@ -10,6 +10,7 @@ import com.campuscourier.rider.dto.RiderResponse;
 import com.campuscourier.rider.dto.UpdateRiderRequest;
 import com.campuscourier.rider.model.DispatchRider;
 import com.campuscourier.rider.repository.DispatchRiderRepository;
+import com.campuscourier.user.model.User;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -109,6 +110,34 @@ public class RiderService {
                 .stream()
                 .map(ParcelResponse::from)
                 .toList();
+    }
+
+    /**
+     * The dispatch profile operated by the logged-in rider login.
+     * 404 when the login has no linked profile (e.g. pure admins).
+     */
+    @Transactional(readOnly = true)
+    public RiderResponse findMyProfile(User user) {
+        return RiderResponse.from(findLinkedRider(user));
+    }
+
+    /**
+     * Parcels currently or historically assigned to the logged-in rider —
+     * the rider's own delivery view (no admin needed).
+     */
+    @Transactional(readOnly = true)
+    public List<ParcelResponse> findMyParcels(User user) {
+        DispatchRider rider = findLinkedRider(user);
+        return parcelRepository.findByRiderId(rider.getId())
+                .stream()
+                .map(ParcelResponse::from)
+                .toList();
+    }
+
+    private DispatchRider findLinkedRider(User user) {
+        return riderRepository.findByUserId(user.getId())
+                .orElseThrow(() -> new RiderNotFoundException(
+                        "No rider profile is linked to this login."));
     }
 
     private DispatchRider findEntityById(UUID id) {

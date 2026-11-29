@@ -96,8 +96,59 @@ curl -X PATCH http://localhost:8081/api/parcels/<uuid>/status \
 curl http://localhost:8081/api/parcels/<uuid>/history
 
 # Tracking view: parcel + rider (if any) + full history
-curl http://localhost:8081/api/parcels/track/CC-XXXXXXXX
+curl http://localhost:8081/api/parcels/track/CC-XXXXXXXX \
+  -H 'Authorization: Bearer <token>'
 ```
+
+## Security & roles cheat sheet (Phase 7)
+
+JWT bearer auth. Public: `POST /api/auth/register` (always CUSTOMER),
+`POST /api/auth/login`, Swagger. Everything else needs a token; roles
+are enforced with `@PreAuthorize` plus service-level ownership checks
+(customers see only their own parcels — others get 404 so IDs cannot
+be probed; riders touch only assigned parcels).
+
+| Role | Can |
+|---|---|
+| CUSTOMER | create parcels, list/track own parcels + history, request pricing |
+| RIDER | view own profile + own parcels, advance assigned-parcel statuses |
+| ADMIN | everything: parcels, riders, assignments, users, rider provisioning |
+
+```bash
+# Register + log in (save the accessToken)
+curl -X POST http://localhost:8081/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"fullName":"Ama Serwaa","email":"ama@example.com","password":"password123"}'
+TOKEN=$(curl -s -X POST http://localhost:8081/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ama@example.com","password":"password123"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['accessToken'])")
+
+# Authenticated call
+curl http://localhost:8081/api/parcels -H "Authorization: Bearer $TOKEN"
+
+# Own profile
+curl http://localhost:8081/api/auth/me -H "Authorization: Bearer $TOKEN"
+
+# First admin (local dev only): set ADMIN_EMAIL/ADMIN_PASSWORD in .env,
+# start the app once — an ADMIN is created if none exists. Then, as admin:
+curl -X POST http://localhost:8081/api/admin/riders \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"fullName":"Yaw Mensah","phoneNumber":"0244123456",
+       "email":"yaw@example.com","password":"riderpass123"}'
+# → creates the RIDER login AND links it to a dispatch profile.
+# No public endpoint can create ADMIN/RIDER accounts (register ignores roles).
+```
+
+Environment: `JWT_SECRET` (required in production, ≥32 chars; dev
+default logs a warning), `ADMIN_EMAIL`/`ADMIN_PASSWORD` (local bootstrap
+only). Tokens live 1h (`jwt.expiration-ms`); there are no refresh
+tokens in this MVP — recommended follow-up is short access tokens +
+rotating, revocable refresh tokens stored hashed server-side. In
+Swagger UI: Authorize button → paste the raw access token.
+
+> Security-limitation notes: ownership checks compare the account email
+> (stable unique identity); history rows are immutable; deletes of
+> riders with live parcels/history return 409 instead of touching data.
 
 ## Pricing cheat sheet (Phase 6)
 

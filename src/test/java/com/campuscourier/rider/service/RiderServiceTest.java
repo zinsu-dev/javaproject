@@ -19,6 +19,8 @@ import com.campuscourier.rider.dto.RiderResponse;
 import com.campuscourier.rider.dto.UpdateRiderRequest;
 import com.campuscourier.rider.model.DispatchRider;
 import com.campuscourier.rider.repository.DispatchRiderRepository;
+import com.campuscourier.support.TestUsers;
+import com.campuscourier.user.model.User;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -209,5 +211,38 @@ class RiderServiceTest {
         assertThrows(RiderNotFoundException.class,
                 () -> riderService.findParcelsByRider(riderId));
         verify(parcelRepository, never()).findByRiderId(any());
+    }
+
+    @Test
+    void findMyProfileReturnsLinkedRider() {
+        User user = TestUsers.riderUser();
+        DispatchRider rider = new DispatchRider("Yaw Mensah", "0244123456");
+        when(riderRepository.findByUserId(user.getId())).thenReturn(Optional.of(rider));
+
+        RiderResponse response = riderService.findMyProfile(user);
+
+        assertEquals("Yaw Mensah", response.getFullName());
+    }
+
+    @Test
+    void findMyProfileThrows404WhenUnlinked() {
+        User user = TestUsers.riderUser();
+        when(riderRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
+
+        assertThrows(RiderNotFoundException.class, () -> riderService.findMyProfile(user));
+    }
+
+    @Test
+    void findMyParcelsReturnsAssignedParcels() {
+        User user = TestUsers.riderUser();
+        DispatchRider rider = new DispatchRider("Yaw Mensah", "0244123456");
+        when(riderRepository.findByUserId(user.getId())).thenReturn(Optional.of(rider));
+        // Rider id is null until persisted; the mock answers regardless.
+        when(parcelRepository.findByRiderId(rider.getId())).thenReturn(List.of(
+                new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"))));
+
+        List<ParcelResponse> parcels = riderService.findMyParcels(user);
+
+        assertEquals(1, parcels.size());
     }
 }

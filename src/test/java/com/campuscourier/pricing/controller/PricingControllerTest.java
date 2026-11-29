@@ -14,24 +14,22 @@ import com.campuscourier.parcel.model.DocumentParcel;
 import com.campuscourier.pricing.config.PricingProperties;
 import com.campuscourier.pricing.dto.PricingResponse;
 import com.campuscourier.pricing.service.PricingService;
+import com.campuscourier.support.ControllerSliceBase;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * HTTP tests for PricingController WITHOUT a database or server.
- * PricingService is a Mockito fake; requests run through MockMvc.
+ * Security filters stay ON: pricing is CUSTOMER/ADMIN only.
  */
 @WebMvcTest(PricingController.class)
-class PricingControllerTest {
-
-    @Autowired
-    private MockMvc mockMvc;
+class PricingControllerTest extends ControllerSliceBase {
 
     @MockitoBean
     private PricingService pricingService;
@@ -56,6 +54,7 @@ class PricingControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void calculateReturnsItemizedQuote() throws Exception {
         UUID parcelId = UUID.randomUUID();
         when(pricingService.calculateForParcel(eq(parcelId), any(), eq(true)))
@@ -75,6 +74,7 @@ class PricingControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void expressOmittedDefaultsToFalse() throws Exception {
         UUID parcelId = UUID.randomUUID();
         when(pricingService.calculateForParcel(eq(parcelId), any(), eq(false)))
@@ -96,6 +96,7 @@ class PricingControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void calculateUnknownParcelReturns404() throws Exception {
         UUID parcelId = UUID.randomUUID();
         when(pricingService.calculateForParcel(eq(parcelId), any(), eq(false)))
@@ -109,6 +110,7 @@ class PricingControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void calculateNegativeDistanceReturns400() throws Exception {
         UUID parcelId = UUID.randomUUID();
 
@@ -128,6 +130,7 @@ class PricingControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void calculateMissingFieldsReturns400() throws Exception {
         mockMvc.perform(post("/api/pricing/calculate")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -137,6 +140,7 @@ class PricingControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void ratesReturnsConfiguredValues() throws Exception {
         when(pricingService.getRates()).thenReturn(new PricingProperties());
 
@@ -145,5 +149,24 @@ class PricingControllerTest {
                 .andExpect(jsonPath("$.weightRatePerKg").value(200))
                 .andExpect(jsonPath("$.distanceRatePerKm").value(100))
                 .andExpect(jsonPath("$.expressSurchargePercentage").value(25));
+    }
+
+    @Test
+    @WithMockUser(roles = "RIDER")
+    void riderCannotRequestPricing() throws Exception {
+        mockMvc.perform(post("/api/pricing/calculate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"parcelId": "%s", "distanceInKm": 5, "express": false}
+                                """.formatted(UUID.randomUUID())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void unauthenticatedPricingIsRejected() throws Exception {
+        mockMvc.perform(get("/api/pricing/rates"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
     }
 }

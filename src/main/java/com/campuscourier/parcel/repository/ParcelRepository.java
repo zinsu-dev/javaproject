@@ -21,6 +21,9 @@ public interface ParcelRepository extends JpaRepository<Parcel, UUID> {
 
     boolean existsByTrackingId(String trackingId);
 
+    /** All parcels owned by one customer (newest API contract: DTOs). */
+    List<Parcel> findByOwnerId(UUID ownerId);
+
     /** All parcels (active or historical) ever assigned to a rider. */
     List<Parcel> findByRiderId(UUID riderId);
 

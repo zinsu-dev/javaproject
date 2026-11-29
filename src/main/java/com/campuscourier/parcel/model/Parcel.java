@@ -1,6 +1,7 @@
 package com.campuscourier.parcel.model;
 
 import com.campuscourier.rider.model.DispatchRider;
+import com.campuscourier.user.model.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.DiscriminatorColumn;
 import jakarta.persistence.DiscriminatorType;
@@ -82,6 +83,15 @@ public abstract class Parcel {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "rider_id")
     private DispatchRider rider;
+
+    /**
+     * The customer who registered the parcel. NULLABLE only for rows
+     * created before ownership existed; the secured API always sets an
+     * owner. Ownership is what keeps customers to their own parcels.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id")
+    private User owner;
 
     /** For Hibernate only. Do not use in application code. */
     protected Parcel() {
@@ -224,6 +234,14 @@ public abstract class Parcel {
 
     public void setRider(DispatchRider rider) {
         this.rider = rider;
+    }
+
+    public User getOwner() {
+        return owner;
+    }
+
+    public void setOwner(User owner) {
+        this.owner = owner;
     }
 
     @Override

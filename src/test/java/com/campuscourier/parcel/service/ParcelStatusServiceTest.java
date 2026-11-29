@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,9 +22,10 @@ import com.campuscourier.parcel.model.ParcelStatusHistory;
 import com.campuscourier.parcel.repository.ParcelRepository;
 import com.campuscourier.parcel.repository.ParcelStatusHistoryRepository;
 import com.campuscourier.rider.model.DispatchRider;
+import com.campuscourier.support.TestUsers;
+import com.campuscourier.user.model.User;
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,11 +33,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 /**
  * Transition-rule tests WITHOUT Spring or a database: repositories and
  * ParcelService are Mockito fakes. Every lifecycle edge is covered here;
  * the integration test then proves the same rules against real SQL.
+ *
+ * Access control under test: customers are refused up front (403),
+ * admins may move anything, riders only their assigned parcels.
  */
 @ExtendWith(MockitoExtension.class)
 class ParcelStatusServiceTest {
@@ -51,18 +57,18 @@ class ParcelStatusServiceTest {
 
     private ParcelStatusService statusService;
 
+    private static final User ADMIN = TestUsers.admin();
+    private static final User CUSTOMER = TestUsers.customer();
+
     @BeforeEach
     void setUp() {
         statusService = new ParcelStatusService(parcelRepository, historyRepository, parcelService);
     }
 
-    private static DocumentParcel parcelIn(DeliveryStatus status, boolean withRider) {
+    private static DocumentParcel parcelIn(DeliveryStatus status) {
         DocumentParcel parcel =
                 new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
         parcel.setStatus(status);
-        if (withRider) {
-            parcel.setRider(new DispatchRider("Yaw Mensah", "0244123456"));
-        }
         return parcel;
     }
 
@@ -73,17 +79,21 @@ class ParcelStatusServiceTest {
         return request;
     }
 
-    private void stubParcel(Parcel parcel) {
-        when(parcelRepository.findById(parcel.getId())).thenReturn(Optional.of(parcel));
+    /** Access check passes through the ParcelService mock. */
+    private Parcel accessible(Parcel parcel, User user) {
+        when(parcelService.findAccessibleParcel(eq(parcel.getId()), eq(user)))
+                .thenReturn(parcel);
+        return parcel;
     }
 
     @Test
     void assignedToPickedUpSucceeds() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED, true);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED);
+        parcel.setRider(new DispatchRider("Yaw", "0200000001"));
+        accessible(parcel, ADMIN);
 
         ParcelResponse response =
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP), ADMIN);
 
         assertEquals(DeliveryStatus.PICKED_UP, response.getStatus());
         verify(historyRepository).save(any(ParcelStatusHistory.class));
@@ -93,23 +103,24 @@ class ParcelStatusServiceTest {
 
     @Test
     void pickedUpToInTransitSucceeds() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.PICKED_UP, true);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.PICKED_UP);
+        parcel.setRider(new DispatchRider("Yaw", "0200000001"));
+        accessible(parcel, ADMIN);
 
         ParcelResponse response =
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.IN_TRANSIT));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.IN_TRANSIT), ADMIN);
 
         assertEquals(DeliveryStatus.IN_TRANSIT, response.getStatus());
     }
 
     @Test
     void inTransitToDeliveredSucceedsAndFreesRider() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.IN_TRANSIT, true);
-        UUID riderId = parcel.getRider().getId();
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.IN_TRANSIT);
+        parcel.setRider(new DispatchRider("Yaw", "0200000001"));
+        accessible(parcel, ADMIN);
 
         ParcelResponse response =
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.DELIVERED));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.DELIVERED), ADMIN);
 
         assertEquals(DeliveryStatus.DELIVERED, response.getStatus());
         ArgumentCaptor<ParcelStatusHistory> history =
@@ -117,16 +128,16 @@ class ParcelStatusServiceTest {
         verify(historyRepository).save(history.capture());
         assertEquals(DeliveryStatus.DELIVERED, history.getValue().getStatus());
         assertEquals("test move", history.getValue().getDescription());
-        verify(parcelService).refreshRiderAvailability(riderId);
+        verify(parcelService).refreshRiderAvailability(parcel.getRider().getId());
     }
 
     @Test
     void cancelFromPendingSucceedsWithoutRider() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.PENDING, false);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.PENDING);
+        accessible(parcel, ADMIN);
 
         ParcelResponse response =
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.CANCELLED));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.CANCELLED), ADMIN);
 
         assertEquals(DeliveryStatus.CANCELLED, response.getStatus());
         verify(parcelService, never()).refreshRiderAvailability(any());
@@ -134,11 +145,12 @@ class ParcelStatusServiceTest {
 
     @Test
     void cancelFromAssignedSucceedsAndFreesRider() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED, true);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED);
+        parcel.setRider(new DispatchRider("Yaw", "0200000001"));
+        accessible(parcel, ADMIN);
 
         ParcelResponse response =
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.CANCELLED));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.CANCELLED), ADMIN);
 
         assertEquals(DeliveryStatus.CANCELLED, response.getStatus());
         verify(parcelService).refreshRiderAvailability(parcel.getRider().getId());
@@ -146,115 +158,123 @@ class ParcelStatusServiceTest {
 
     @Test
     void cancelFromPickedUpSucceeds() {
-        // NOTE: unsaved parcels have null ids, so each test stubs exactly
-        // ONE parcel — stubbing two would collide on findById(null).
-        DocumentParcel pickedUp = parcelIn(DeliveryStatus.PICKED_UP, true);
-        when(parcelRepository.findById(pickedUp.getId())).thenReturn(Optional.of(pickedUp));
+        DocumentParcel parcel = parcelIn(DeliveryStatus.PICKED_UP);
+        accessible(parcel, ADMIN);
 
         assertEquals(DeliveryStatus.CANCELLED, statusService
-                .changeStatus(pickedUp.getId(), to(DeliveryStatus.CANCELLED)).getStatus());
+                .changeStatus(parcel.getId(), to(DeliveryStatus.CANCELLED), ADMIN).getStatus());
     }
 
     @Test
     void cancelFromInTransitSucceeds() {
-        DocumentParcel inTransit = parcelIn(DeliveryStatus.IN_TRANSIT, true);
-        when(parcelRepository.findById(inTransit.getId())).thenReturn(Optional.of(inTransit));
+        DocumentParcel parcel = parcelIn(DeliveryStatus.IN_TRANSIT);
+        accessible(parcel, ADMIN);
 
         assertEquals(DeliveryStatus.CANCELLED, statusService
-                .changeStatus(inTransit.getId(), to(DeliveryStatus.CANCELLED)).getStatus());
+                .changeStatus(parcel.getId(), to(DeliveryStatus.CANCELLED), ADMIN).getStatus());
     }
 
     @Test
     void skipStepIsRejected() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.PENDING, false);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.PENDING);
+        accessible(parcel, ADMIN);
 
         assertThrows(InvalidStatusTransitionException.class, () ->
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.IN_TRANSIT)));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.IN_TRANSIT), ADMIN));
         verify(historyRepository, never()).save(any());
     }
 
     @Test
     void backwardsMoveIsRejected() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.IN_TRANSIT, true);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.IN_TRANSIT);
+        accessible(parcel, ADMIN);
 
         assertThrows(InvalidStatusTransitionException.class, () ->
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP)));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP), ADMIN));
     }
 
     @Test
     void sameStatusIsRejected() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED, true);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED);
+        accessible(parcel, ADMIN);
 
         assertThrows(InvalidStatusTransitionException.class, () ->
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.ASSIGNED)));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.ASSIGNED), ADMIN));
     }
 
     @Test
     void terminalDeliveredRejectsEverything() {
-        DocumentParcel delivered = parcelIn(DeliveryStatus.DELIVERED, true);
-        when(parcelRepository.findById(delivered.getId())).thenReturn(Optional.of(delivered));
+        DocumentParcel parcel = parcelIn(DeliveryStatus.DELIVERED);
+        accessible(parcel, ADMIN);
 
         assertThrows(InvalidStatusTransitionException.class, () ->
-                statusService.changeStatus(delivered.getId(), to(DeliveryStatus.IN_TRANSIT)));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.IN_TRANSIT), ADMIN));
         verify(historyRepository, never()).save(any());
     }
 
     @Test
     void terminalCancelledRejectsEverything() {
-        DocumentParcel cancelled = parcelIn(DeliveryStatus.CANCELLED, false);
-        when(parcelRepository.findById(cancelled.getId())).thenReturn(Optional.of(cancelled));
+        DocumentParcel parcel = parcelIn(DeliveryStatus.CANCELLED);
+        accessible(parcel, ADMIN);
 
         assertThrows(InvalidStatusTransitionException.class, () ->
-                statusService.changeStatus(cancelled.getId(), to(DeliveryStatus.PENDING)));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PENDING), ADMIN));
         verify(historyRepository, never()).save(any());
     }
 
     @Test
     void assignedViaStatusEndpointIsRejected() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.PENDING, false);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.PENDING);
+        accessible(parcel, ADMIN);
 
         // PENDING → ASSIGNED belongs to POST .../assign/{riderId} only.
         assertThrows(InvalidStatusTransitionException.class, () ->
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.ASSIGNED)));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.ASSIGNED), ADMIN));
         assertEquals(DeliveryStatus.PENDING, parcel.getStatus());
     }
 
     @Test
     void progressionWithoutRiderIsRejected() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED, false);
-        stubParcel(parcel);
-        // Rider removed after assignment (or never linked): delivery
-        // steps are impossible without someone carrying the parcel.
-        parcel.setRider(null);
+        // Riderless ASSIGNED parcel: the lifecycle step is legal, but no
+        // one carries it — reported as a missing-rider conflict.
+        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED);
+        accessible(parcel, ADMIN);
 
         assertThrows(RiderRequiredException.class, () ->
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP)));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP), ADMIN));
         verify(historyRepository, never()).save(any());
+    }
+
+    @Test
+    void customerCannotChangeStatus() {
+        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED);
+
+        assertThrows(AccessDeniedException.class, () ->
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP), CUSTOMER));
+        verify(parcelService, never()).findAccessibleParcel(any(), any());
     }
 
     @Test
     void changeOnUnknownParcelThrows404() {
         UUID id = UUID.randomUUID();
-        when(parcelRepository.findById(id)).thenReturn(Optional.empty());
+        when(parcelService.findAccessibleParcel(eq(id), eq(ADMIN)))
+                .thenThrow(new ParcelNotFoundException("Parcel not found with id: " + id));
 
         assertThrows(ParcelNotFoundException.class, () ->
-                statusService.changeStatus(id, to(DeliveryStatus.CANCELLED)));
+                statusService.changeStatus(id, to(DeliveryStatus.CANCELLED), ADMIN));
     }
 
     @Test
     void historyComesBackOldestFirst() {
         UUID parcelId = UUID.randomUUID();
-        when(parcelRepository.existsById(parcelId)).thenReturn(true);
-        ParcelStatusHistory first = new ParcelStatusHistory(null, DeliveryStatus.PENDING, "one");
-        ParcelStatusHistory second = new ParcelStatusHistory(null, DeliveryStatus.ASSIGNED, "two");
-        when(historyRepository.findByParcelIdOrderByChangedAtAscIdAsc(parcelId))
+        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED);
+        when(parcelService.findAccessibleParcel(eq(parcelId), eq(ADMIN))).thenReturn(parcel);
+        ParcelStatusHistory first = new ParcelStatusHistory(parcel, DeliveryStatus.PENDING, "one");
+        ParcelStatusHistory second = new ParcelStatusHistory(parcel, DeliveryStatus.ASSIGNED, "two");
+        when(historyRepository.findByParcelIdOrderByChangedAtAscIdAsc(parcel.getId()))
                 .thenReturn(List.of(first, second));
 
-        var history = statusService.getHistory(parcelId);
+        var history = statusService.getHistory(parcelId, ADMIN);
 
         assertEquals(2, history.size());
         assertEquals(DeliveryStatus.PENDING, history.get(0).getStatus());
@@ -263,16 +283,18 @@ class ParcelStatusServiceTest {
 
     @Test
     void trackingReturnsParcelRiderAndHistory() {
-        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED, true);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED);
         parcel.setTrackingId("CC-TRACK01");
-        when(parcelRepository.findByTrackingId("CC-TRACK01"))
-                .thenReturn(Optional.of(parcel));
+        DispatchRider rider = new DispatchRider("Yaw Mensah", "0244123456");
+        parcel.setRider(rider);
+        when(parcelService.findAccessibleByTrackingId(eq("CC-TRACK01"), eq(ADMIN)))
+                .thenReturn(parcel);
         ParcelStatusHistory pending =
                 new ParcelStatusHistory(parcel, DeliveryStatus.PENDING, "Parcel registered");
         when(historyRepository.findByParcelIdOrderByChangedAtAscIdAsc(parcel.getId()))
                 .thenReturn(List.of(pending));
 
-        TrackingResponse tracking = statusService.trackByTrackingId("CC-TRACK01");
+        TrackingResponse tracking = statusService.trackByTrackingId("CC-TRACK01", ADMIN);
 
         assertEquals("CC-TRACK01", tracking.getParcel().getTrackingId());
         assertEquals(DeliveryStatus.ASSIGNED, tracking.getParcel().getStatus());
@@ -287,12 +309,13 @@ class ParcelStatusServiceTest {
         // when the history insert fails. (@Transactional rolls back the
         // managed-entity change in production; the integration test proves
         // the same against a real database.)
-        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED, true);
-        stubParcel(parcel);
+        DocumentParcel parcel = parcelIn(DeliveryStatus.ASSIGNED);
+        parcel.setRider(new DispatchRider("Yaw", "0200000001"));
+        accessible(parcel, ADMIN);
         when(historyRepository.save(any())).thenThrow(new RuntimeException("history store down"));
 
         assertThrows(RuntimeException.class, () ->
-                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP)));
+                statusService.changeStatus(parcel.getId(), to(DeliveryStatus.PICKED_UP), ADMIN));
         verify(parcelRepository, never()).save(any());
     }
 }

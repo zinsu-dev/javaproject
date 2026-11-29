@@ -18,6 +18,9 @@ import com.campuscourier.parcel.repository.ParcelRepository;
 import com.campuscourier.parcel.repository.ParcelStatusHistoryRepository;
 import com.campuscourier.rider.model.DispatchRider;
 import com.campuscourier.rider.repository.DispatchRiderRepository;
+import com.campuscourier.support.TestUsers;
+import com.campuscourier.user.model.User;
+import com.campuscourier.user.repository.UserRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -53,6 +56,13 @@ class ParcelTrackingIntegrationTest {
     @Autowired
     private DispatchRiderRepository riderRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    private User savedAdmin() {
+        return userRepository.saveAndFlush(TestUsers.admin());
+    }
+
     private Parcel savedParcel() {
         return parcelRepository.saveAndFlush(new DocumentParcel(
                 "Ama", "Kofi", "Hall A", "Library", new BigDecimal("2.000")));
@@ -62,16 +72,17 @@ class ParcelTrackingIntegrationTest {
         return riderRepository.saveAndFlush(new DispatchRider("Yaw Mensah", "0244123456"));
     }
 
-    private void moveTo(Parcel parcel, DeliveryStatus status) {
+    private void moveTo(Parcel parcel, DeliveryStatus status, User admin) {
         UpdateParcelStatusRequest request = new UpdateParcelStatusRequest();
         request.setStatus(status);
-        statusService.changeStatus(parcel.getId(), request);
+        statusService.changeStatus(parcel.getId(), request, admin);
     }
 
     @Test
     void fullLifecycleProducesChronologicalHistory() {
         Parcel parcel = savedParcel();
         DispatchRider rider = savedRider();
+        User admin = savedAdmin();
 
         // Trail starts empty: creation in Phase 4/5 services writes it,
         // but this direct repository save bypasses the service on purpose
@@ -80,12 +91,12 @@ class ParcelTrackingIntegrationTest {
                 .findByParcelIdOrderByChangedAtAscIdAsc(parcel.getId()).isEmpty());
 
         parcelService.assignRider(parcel.getId(), rider.getId());
-        moveTo(parcel, DeliveryStatus.PICKED_UP);
-        moveTo(parcel, DeliveryStatus.IN_TRANSIT);
-        moveTo(parcel, DeliveryStatus.DELIVERED);
+        moveTo(parcel, DeliveryStatus.PICKED_UP, admin);
+        moveTo(parcel, DeliveryStatus.IN_TRANSIT, admin);
+        moveTo(parcel, DeliveryStatus.DELIVERED, admin);
 
         List<StatusHistoryResponse> history =
-                statusService.getHistory(parcel.getId());
+                statusService.getHistory(parcel.getId(), admin);
 
         // Oldest first, every step exactly once.
         assertEquals(
@@ -117,11 +128,12 @@ class ParcelTrackingIntegrationTest {
         request.setPickupLocation("Hall A");
         request.setDestination("Library");
         request.setWeight(new BigDecimal("1.000"));
-        ParcelResponse created = parcelService.create(request);
+        User owner = userRepository.saveAndFlush(TestUsers.customer());
+        ParcelResponse created = parcelService.create(request, owner);
         DispatchRider rider = savedRider();
         parcelService.assignRider(created.getId(), rider.getId());
 
-        List<StatusHistoryResponse> history = statusService.getHistory(created.getId());
+        List<StatusHistoryResponse> history = statusService.getHistory(created.getId(), savedAdmin());
 
         assertEquals(2, history.size());
         assertEquals(DeliveryStatus.PENDING, history.get(0).getStatus());
@@ -134,11 +146,12 @@ class ParcelTrackingIntegrationTest {
     void trackingReturnsParcelRiderAndHistory() {
         Parcel parcel = savedParcel();
         DispatchRider rider = savedRider();
+        User admin = savedAdmin();
         parcelService.assignRider(parcel.getId(), rider.getId());
-        moveTo(parcel, DeliveryStatus.PICKED_UP);
+        moveTo(parcel, DeliveryStatus.PICKED_UP, admin);
 
         TrackingResponse tracking =
-                statusService.trackByTrackingId(parcel.getTrackingId());
+                statusService.trackByTrackingId(parcel.getTrackingId(), admin);
 
         assertEquals(parcel.getId(), tracking.getParcel().getId());
         assertEquals(DeliveryStatus.PICKED_UP, tracking.getParcel().getStatus());
@@ -153,9 +166,10 @@ class ParcelTrackingIntegrationTest {
     @Test
     void trackingPendingParcelHasNoRider() {
         Parcel parcel = savedParcel();
+        User admin = savedAdmin();
 
         TrackingResponse tracking =
-                statusService.trackByTrackingId(parcel.getTrackingId());
+                statusService.trackByTrackingId(parcel.getTrackingId(), admin);
 
         assertTrue(tracking.getRider() == null);
         assertEquals(DeliveryStatus.PENDING, tracking.getParcel().getStatus());
@@ -164,9 +178,10 @@ class ParcelTrackingIntegrationTest {
     @Test
     void invalidTransitionReachesDatabaseUnchanged() {
         Parcel parcel = savedParcel();
+        User admin = savedAdmin();
 
         assertThrows(InvalidStatusTransitionException.class, () ->
-                statusService.changeStatus(parcel.getId(), toStatus(DeliveryStatus.DELIVERED)));
+                statusService.changeStatus(parcel.getId(), toStatus(DeliveryStatus.DELIVERED), admin));
 
         // Rejected before any write: status and trail untouched.
         assertEquals(DeliveryStatus.PENDING,
@@ -179,13 +194,14 @@ class ParcelTrackingIntegrationTest {
     void cancellationFreesRider() {
         Parcel parcel = savedParcel();
         DispatchRider rider = savedRider();
+        User admin = savedAdmin();
         parcelService.assignRider(parcel.getId(), rider.getId());
-        moveTo(parcel, DeliveryStatus.PICKED_UP);
-        moveTo(parcel, DeliveryStatus.CANCELLED);
+        moveTo(parcel, DeliveryStatus.PICKED_UP, admin);
+        moveTo(parcel, DeliveryStatus.CANCELLED, admin);
 
         assertEquals(Boolean.TRUE,
                 riderRepository.findById(rider.getId()).orElseThrow().isAvailable());
-        List<StatusHistoryResponse> history = statusService.getHistory(parcel.getId());
+        List<StatusHistoryResponse> history = statusService.getHistory(parcel.getId(), admin);
         assertEquals(DeliveryStatus.CANCELLED,
                 history.get(history.size() - 1).getStatus());
     }

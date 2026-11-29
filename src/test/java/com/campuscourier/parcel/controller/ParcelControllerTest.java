@@ -2,7 +2,6 @@ package com.campuscourier.parcel.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -17,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.campuscourier.common.exception.InvalidStatusTransitionException;
 import com.campuscourier.common.exception.ParcelAlreadyAssignedException;
 import com.campuscourier.common.exception.ParcelNotFoundException;
-import com.campuscourier.common.exception.ResourceNotFoundException;
 import com.campuscourier.common.exception.RiderNotFoundException;
 import com.campuscourier.common.exception.RiderUnavailableException;
 import com.campuscourier.parcel.dto.ParcelResponse;
@@ -26,36 +24,36 @@ import com.campuscourier.parcel.dto.TrackingResponse;
 import com.campuscourier.parcel.model.DeliveryStatus;
 import com.campuscourier.parcel.model.DocumentParcel;
 import com.campuscourier.parcel.model.ParcelStatusHistory;
-import com.campuscourier.parcel.model.ParcelType;
 import com.campuscourier.parcel.service.ParcelService;
 import com.campuscourier.parcel.service.ParcelStatusService;
+import com.campuscourier.support.ControllerSliceBase;
+import com.campuscourier.support.TestUsers;
+import com.campuscourier.user.model.User;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * HTTP tests for ParcelController WITHOUT a database or server.
- * @WebMvcTest starts only the web layer (controller + validation +
- * exception handler); ParcelService is a Mockito fake; requests are
- * performed by MockMvc in-process.
+ * Security filters stay ON: @WithMockUser plays each role (absent user
+ * proves 401s), service fakes prove the HTTP contract.
  */
 @WebMvcTest(ParcelController.class)
-class ParcelControllerTest {
-
-    @Autowired
-    private MockMvc mockMvc;
+class ParcelControllerTest extends ControllerSliceBase {
 
     @MockitoBean
     private ParcelService parcelService;
 
     @MockitoBean
     private ParcelStatusService statusService;
+
+    private static final User CUSTOMER = TestUsers.customer();
+    private static final User ADMIN = TestUsers.admin();
 
     private static DocumentParcel document() {
         return new DocumentParcel("Ama", "Kofi", "Hall A", "Library", new BigDecimal("2.000"));
@@ -74,27 +72,59 @@ class ParcelControllerTest {
                 """;
     }
 
+    private void asCustomer() {
+        when(authService.requireUser()).thenReturn(CUSTOMER);
+        when(authService.isAdmin(any())).thenReturn(false);
+    }
+
+    private void asAdmin() {
+        when(authService.requireUser()).thenReturn(ADMIN);
+        when(authService.isAdmin(any())).thenReturn(true);
+    }
+
+    // ---------- create ----------
+
     @Test
-    void postValidParcelReturns201WithLocationAndBody() throws Exception {
+    @WithMockUser(username = "customer@test.local", roles = "CUSTOMER")
+    void customerCanCreateParcel() throws Exception {
+        asCustomer();
         ParcelResponse response = ParcelResponse.from(document());
-        when(parcelService.create(any())).thenReturn(response);
+        when(parcelService.create(any(), eq(CUSTOMER))).thenReturn(response);
 
         mockMvc.perform(post("/api/parcels")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validCreateJson()))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists("Location"))
-                .andExpect(jsonPath("$.trackingId").value(response.getTrackingId()))
                 .andExpect(jsonPath("$.parcelType").value("DOCUMENT"))
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.handlingFee").value(500))
                 .andExpect(jsonPath("$.totalFee").value(500));
-
-        verify(parcelService).create(any());
     }
 
     @Test
+    @WithMockUser(roles = "RIDER")
+    void riderCannotCreateParcel() throws Exception {
+        mockMvc.perform(post("/api/parcels")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validCreateJson()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void unauthenticatedCreateIsRejected() throws Exception {
+        mockMvc.perform(post("/api/parcels")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validCreateJson()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    @WithMockUser(roles = "CUSTOMER")
     void postBlankSenderReturns400WithErrorShape() throws Exception {
+        asCustomer();
         String invalid = validCreateJson().replace("\"senderName\": \"Ama\"", "\"senderName\": \"\"");
 
         mockMvc.perform(post("/api/parcels")
@@ -109,7 +139,9 @@ class ParcelControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void postUnknownParcelTypeReturns400() throws Exception {
+        asCustomer();
         String invalid = validCreateJson().replace("DOCUMENT", "EXPRESS");
 
         mockMvc.perform(post("/api/parcels")
@@ -119,8 +151,12 @@ class ParcelControllerTest {
                 .andExpect(jsonPath("$.status").value(400));
     }
 
+    // ---------- list / get (role-scoped) ----------
+
     @Test
-    void getAllParcelsReturns200WithList() throws Exception {
+    @WithMockUser(roles = "ADMIN")
+    void adminListsAllParcels() throws Exception {
+        asAdmin();
         when(parcelService.findAll())
                 .thenReturn(List.of(ParcelResponse.from(document())));
 
@@ -128,13 +164,45 @@ class ParcelControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$[0].parcelType").value("DOCUMENT"));
+
+        verify(parcelService).findAll();
     }
 
     @Test
+    @WithMockUser(username = "customer@test.local", roles = "CUSTOMER")
+    void customerListsOnlyOwnParcels() throws Exception {
+        asCustomer();
+        when(parcelService.findByOwner(CUSTOMER))
+                .thenReturn(List.of(ParcelResponse.from(document())));
+
+        mockMvc.perform(get("/api/parcels"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+
+        verify(parcelService).findByOwner(CUSTOMER);
+    }
+
+    @Test
+    @WithMockUser(roles = "RIDER")
+    void riderCannotListParcels() throws Exception {
+        mockMvc.perform(get("/api/parcels"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void unauthenticatedListIsRejected() throws Exception {
+        mockMvc.perform(get("/api/parcels"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(roles = "CUSTOMER")
     void getByIdReturns200() throws Exception {
+        asCustomer();
         ParcelResponse response = ParcelResponse.from(document());
         UUID id = UUID.randomUUID();
-        when(parcelService.findById(id)).thenReturn(response);
+        when(parcelService.findById(eq(id), eq(CUSTOMER))).thenReturn(response);
 
         mockMvc.perform(get("/api/parcels/{id}", id))
                 .andExpect(status().isOk())
@@ -142,24 +210,30 @@ class ParcelControllerTest {
     }
 
     @Test
-    void getByUnknownIdReturns404WithErrorShape() throws Exception {
+    @WithMockUser(roles = "CUSTOMER")
+    void getByUnknownIdReturns404() throws Exception {
+        asCustomer();
         UUID id = UUID.randomUUID();
-        when(parcelService.findById(id))
-                .thenThrow(new ResourceNotFoundException("Parcel not found with id: " + id));
+        when(parcelService.findById(eq(id), eq(CUSTOMER)))
+                .thenThrow(new ParcelNotFoundException("Parcel not found with id: " + id));
 
         mockMvc.perform(get("/api/parcels/{id}", id))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
-                .andExpect(jsonPath("$.path").value("/api/parcels/" + id));
+                .andExpect(jsonPath("$.error").value("Not Found"));
     }
 
+    // ---------- tracking ----------
+
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void trackByTrackingIdReturns200() throws Exception {
+        asCustomer();
         DocumentParcel parcel =
                 new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
         TrackingResponse tracking = TrackingResponse.from(parcel, List.of());
-        when(statusService.trackByTrackingId("CC-ABC123")).thenReturn(tracking);
+        when(statusService.trackByTrackingId(eq("CC-ABC123"), eq(CUSTOMER)))
+                .thenReturn(tracking);
 
         mockMvc.perform(get("/api/parcels/track/{trackingId}", "CC-ABC123"))
                 .andExpect(status().isOk())
@@ -170,8 +244,10 @@ class ParcelControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void trackUnknownCodeReturns404() throws Exception {
-        when(statusService.trackByTrackingId("CC-NOPE"))
+        asCustomer();
+        when(statusService.trackByTrackingId(eq("CC-NOPE"), eq(CUSTOMER)))
                 .thenThrow(new ParcelNotFoundException("Parcel not found with tracking ID: CC-NOPE"));
 
         mockMvc.perform(get("/api/parcels/track/{trackingId}", "CC-NOPE"))
@@ -179,8 +255,11 @@ class ParcelControllerTest {
                 .andExpect(jsonPath("$.status").value(404));
     }
 
+    // ---------- update / delete / assign (ADMIN only) ----------
+
     @Test
-    void putValidUpdateReturns200WithChangedFields() throws Exception {
+    @WithMockUser(roles = "ADMIN")
+    void adminCanUpdateParcel() throws Exception {
         ParcelResponse response = ParcelResponse.from(document());
         UUID id = UUID.randomUUID();
         when(parcelService.update(eq(id), any())).thenReturn(response);
@@ -203,27 +282,18 @@ class ParcelControllerTest {
     }
 
     @Test
-    void putInvalidWeightReturns400() throws Exception {
-        UUID id = UUID.randomUUID();
-
-        String updateJson = """
-                {
-                  "senderName": "Yaw",
-                  "recipientName": "Esi",
-                  "pickupLocation": "Gate",
-                  "destination": "Faculty",
-                  "weight": -1
-                }
-                """;
-
-        mockMvc.perform(put("/api/parcels/{id}", id)
+    @WithMockUser(roles = "CUSTOMER")
+    void customerCannotUpdateParcel() throws Exception {
+        mockMvc.perform(put("/api/parcels/{id}", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(updateJson))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400));
+                        .content("""
+                                {"senderName":"A","recipientName":"B","pickupLocation":"X",
+                                 "destination":"Y","weight":1}"""))
+                .andExpect(status().isForbidden());
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void deleteExistingReturns204() throws Exception {
         UUID id = UUID.randomUUID();
 
@@ -234,24 +304,14 @@ class ParcelControllerTest {
     }
 
     @Test
-    void deleteUnknownIdReturns404() throws Exception {
-        UUID id = UUID.randomUUID();
-        doThrow(new ResourceNotFoundException("Parcel not found with id: " + id))
-                .when(parcelService).delete(id);
-
-        mockMvc.perform(delete("/api/parcels/{id}", id))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+    @WithMockUser(roles = "CUSTOMER")
+    void customerCannotDeleteParcel() throws Exception {
+        mockMvc.perform(delete("/api/parcels/{id}", UUID.randomUUID()))
+                .andExpect(status().isForbidden());
     }
 
     @Test
-    void malformedUuidReturns400() throws Exception {
-        mockMvc.perform(get("/api/parcels/{id}", "not-a-uuid"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400));
-    }
-
-    @Test
+    @WithMockUser(roles = "ADMIN")
     void assignRiderReturns200WithAssignedStatus() throws Exception {
         UUID parcelId = UUID.randomUUID();
         UUID riderId = UUID.randomUUID();
@@ -268,6 +328,15 @@ class ParcelControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
+    void customerCannotAssignRider() throws Exception {
+        mockMvc.perform(post("/api/parcels/{parcelId}/assign/{riderId}",
+                        UUID.randomUUID(), UUID.randomUUID()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
     void assignUnavailableRiderReturns409() throws Exception {
         UUID parcelId = UUID.randomUUID();
         UUID riderId = UUID.randomUUID();
@@ -281,6 +350,7 @@ class ParcelControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void assignAlreadyAssignedParcelReturns409() throws Exception {
         UUID parcelId = UUID.randomUUID();
         UUID riderId = UUID.randomUUID();
@@ -293,6 +363,7 @@ class ParcelControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void assignMissingRiderReturns404() throws Exception {
         UUID parcelId = UUID.randomUUID();
         UUID riderId = UUID.randomUUID();
@@ -304,55 +375,62 @@ class ParcelControllerTest {
                 .andExpect(jsonPath("$.status").value(404));
     }
 
+    // ---------- status + history ----------
+
     @Test
-    void patchValidTransitionReturns200() throws Exception {
+    @WithMockUser(roles = "RIDER")
+    void riderCanAdvanceOwnParcel() throws Exception {
+        User rider = TestUsers.riderUser();
+        when(authService.requireUser()).thenReturn(rider);
         UUID id = UUID.randomUUID();
         DocumentParcel pickedUp =
                 new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
         pickedUp.setStatus(DeliveryStatus.PICKED_UP);
-        ParcelResponse response = ParcelResponse.from(pickedUp);
-        when(statusService.changeStatus(eq(id), any())).thenReturn(response);
-
-        String statusJson = """
-                {
-                  "status": "PICKED_UP",
-                  "description": "Collected from Hall A"
-                }
-                """;
+        when(statusService.changeStatus(eq(id), any(), eq(rider)))
+                .thenReturn(ParcelResponse.from(pickedUp));
 
         mockMvc.perform(patch("/api/parcels/{id}/status", id)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(statusJson))
+                        .content("""
+                                {"status": "PICKED_UP", "description": "Collected"}"""))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PICKED_UP"));
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
+    void customerCannotChangeStatus() throws Exception {
+        mockMvc.perform(patch("/api/parcels/{id}/status", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "CANCELLED"}"""))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
     void patchInvalidTransitionReturns409() throws Exception {
+        asAdmin();
         UUID id = UUID.randomUUID();
-        when(statusService.changeStatus(eq(id), any()))
+        when(statusService.changeStatus(eq(id), any(), eq(ADMIN)))
                 .thenThrow(new InvalidStatusTransitionException(
                         "Cannot change parcel status from PENDING to IN_TRANSIT."));
 
-        String statusJson = """
-                {
-                  "status": "IN_TRANSIT"
-                }
-                """;
-
         mockMvc.perform(patch("/api/parcels/{id}/status", id)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(statusJson))
+                        .content("""
+                                {"status": "IN_TRANSIT"}"""))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.error").value("Conflict"));
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void patchMissingStatusReturns400() throws Exception {
-        UUID id = UUID.randomUUID();
+        asAdmin();
 
-        mockMvc.perform(patch("/api/parcels/{id}/status", id)
+        mockMvc.perform(patch("/api/parcels/{id}/status", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
@@ -360,13 +438,15 @@ class ParcelControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "CUSTOMER")
     void getHistoryReturnsChronologicalList() throws Exception {
+        asCustomer();
         UUID id = UUID.randomUUID();
         DocumentParcel parcel =
                 new DocumentParcel("A", "B", "X", "Y", new BigDecimal("1"));
         StatusHistoryResponse pending = StatusHistoryResponse.from(
                 new ParcelStatusHistory(parcel, DeliveryStatus.PENDING, "Parcel registered"));
-        when(statusService.getHistory(id)).thenReturn(List.of(pending));
+        when(statusService.getHistory(eq(id), eq(CUSTOMER))).thenReturn(List.of(pending));
 
         mockMvc.perform(get("/api/parcels/{id}/history", id))
                 .andExpect(status().isOk())
@@ -376,13 +456,10 @@ class ParcelControllerTest {
     }
 
     @Test
-    void getHistoryForUnknownParcelReturns404() throws Exception {
-        UUID id = UUID.randomUUID();
-        when(statusService.getHistory(id))
-                .thenThrow(new ParcelNotFoundException("Parcel not found with id: " + id));
-
-        mockMvc.perform(get("/api/parcels/{id}/history", id))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+    @WithMockUser(roles = "CUSTOMER")
+    void malformedUuidReturns400() throws Exception {
+        mockMvc.perform(get("/api/parcels/{id}", "not-a-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 }

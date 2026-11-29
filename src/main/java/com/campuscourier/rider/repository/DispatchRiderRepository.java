@@ -2,6 +2,7 @@ package com.campuscourier.rider.repository;
 
 import com.campuscourier.rider.model.DispatchRider;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
@@ -14,4 +15,7 @@ import org.springframework.stereotype.Repository;
 public interface DispatchRiderRepository extends JpaRepository<DispatchRider, UUID> {
 
     List<DispatchRider> findByAvailableTrue();
+
+    /** The rider profile operated by one login (empty when unlinked). */
+    Optional<DispatchRider> findByUserId(UUID userId);
 }

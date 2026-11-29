@@ -8,6 +8,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,6 +28,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * - ConflictException (unavailable rider, assigned parcel, rider with
  *   active/history parcels, duplicate tracking id) → 409
  * - DataIntegrityViolationException (DB constraint backstop) → 409
+ * - AuthenticationException (bad/absent credentials) → 401, safe message
+ * - AccessDeniedException (valid login, wrong role/resource) → 403
  * - anything else                  → 500 with a SAFE generic message
  */
 @RestControllerAdvice
@@ -80,6 +84,21 @@ public class GlobalExceptionHandler {
                 ? ex.getMessage()
                 : "Request conflicts with existing data.";
         return build(HttpStatus.CONFLICT, message, request);
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ApiError> handleAuthentication(
+            AuthenticationException ex, HttpServletRequest request) {
+        // Deliberately generic: must not reveal whether the email exists
+        // or only the password was wrong (prevents account enumeration).
+        return build(HttpStatus.UNAUTHORIZED, "Invalid email or password.", request);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ApiError> handleAccessDenied(
+            AccessDeniedException ex, HttpServletRequest request) {
+        return build(HttpStatus.FORBIDDEN,
+                "You do not have permission to access this resource.", request);
     }
 
     @ExceptionHandler(Exception.class)
